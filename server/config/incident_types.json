@@ -1,0 +1,227 @@
+{
+  "GSW": {"name":"Gunshot Wound","es":"Herida por arma de fuego","cat":"EMS","priority":1,"template":"initial","alert":true},
+  "Structure Fire": {
+    "name": "Structure Fire",
+    "es": "Incendio estructural",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Commercial Structure Fire": {
+    "name": "Commercial Structure Fire",
+    "es": "Incendio estructural comercial",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Residential Structure Fire": {
+    "name": "Residential Structure Fire",
+    "es": "Incendio estructural residencial",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Vehicle Fire": {
+    "name": "Vehicle Fire",
+    "es": "Incendio vehicular",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Brush Fire": {
+    "name": "Brush Fire",
+    "es": "Incendio de vegetación",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Outside Fire": {
+    "name": "Outside Fire",
+    "es": "Incendio exterior",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Smoke Investigation": {
+    "name": "Smoke Investigation",
+    "es": "Investigación de humo",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Fire Alarm": {
+    "name": "Fire Alarm",
+    "es": "Alarma de incendio",
+    "cat": "Fire",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Medical Emergency": {
+    "name": "Medical Emergency",
+    "es": "Emergencia médica",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "BLS Medical Emergency": {
+    "name": "BLS Medical Emergency",
+    "es": "Emergencia médica básica",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "ALS Medical Emergency": {
+    "name": "ALS Medical Emergency",
+    "es": "Emergencia médica avanzada",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Cardiac Arrest": {
+    "name": "Cardiac Arrest",
+    "es": "Paro cardíaco",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Difficulty Breathing": {
+    "name": "Difficulty Breathing",
+    "es": "Dificultad respiratoria",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Unconscious Person": {
+    "name": "Unconscious Person",
+    "es": "Persona inconsciente",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Traumatic Injury": {
+    "name": "Traumatic Injury",
+    "es": "Lesión traumática",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Overdose": {
+    "name": "Overdose",
+    "es": "Sobredosis",
+    "cat": "EMS",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Traffic Collision": {
+    "name": "Traffic Collision",
+    "es": "Accidente de tránsito",
+    "cat": "Rescue",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Traffic Collision with Entrapment": {
+    "name": "Traffic Collision with Entrapment",
+    "es": "Accidente de tránsito con atrapamiento",
+    "cat": "Rescue",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Vehicle Extrication": {
+    "name": "Vehicle Extrication",
+    "es": "Extricación vehicular",
+    "cat": "Rescue",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Technical Rescue": {
+    "name": "Technical Rescue",
+    "es": "Rescate técnico",
+    "cat": "Rescue",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Person Trapped": {
+    "name": "Person Trapped",
+    "es": "Persona atrapada",
+    "cat": "Rescue",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Elevator Rescue": {
+    "name": "Elevator Rescue",
+    "es": "Rescate en ascensor",
+    "cat": "Rescue",
+    "priority": 1,
+    "template": "initial",
+    "alert": true
+  },
+  "Hazardous Materials": {
+    "name": "Hazardous Materials",
+    "es": "Materiales peligrosos",
+    "cat": "Other",
+    "priority": 2,
+    "template": "initial",
+    "alert": true
+  },
+  "Gas Leak": {
+    "name": "Gas Leak",
+    "es": "Fuga de gas",
+    "cat": "Other",
+    "priority": 2,
+    "template": "initial",
+    "alert": true
+  },
+  "Public Assistance": {
+    "name": "Public Assistance",
+    "es": "Asistencia pública",
+    "cat": "Other",
+    "priority": 2,
+    "template": "initial",
+    "alert": true
+  },
+  "Service Call": {
+    "name": "Service Call",
+    "es": "Llamada de servicio",
+    "cat": "Other",
+    "priority": 2,
+    "template": "initial",
+    "alert": true
+  },
+  "Mutual Aid": {
+    "name": "Mutual Aid",
+    "es": "Apoyo interinstitucional",
+    "cat": "Other",
+    "priority": 2,
+    "template": "initial",
+    "alert": true
+  },
+  "Other Incident": {
+    "name": "Other Incident",
+    "es": "Otro incidente",
+    "cat": "Other",
+    "priority": 2,
+    "template": "initial",
+    "alert": true
+  }
+}

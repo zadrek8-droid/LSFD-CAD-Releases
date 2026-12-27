@@ -1,0 +1,22 @@
+{
+  "profiles": [
+    {
+      "name": "Engine 11",
+      "model": 407,
+      "screenTexture": "lsfd_mdt_screen",
+      "cameraOffset": [0.675, 2.972, 0.986],
+      "cameraTarget": [0.4342, 3.3162, 0.8865],
+      "cameraUp": [0, 0, 1],
+      "fieldOfView": 53,
+      "interactionDistance": 1.5,
+      "transitionDurationMs": 340,
+      "screenCorners": [
+        [0.3572985, 3.2784827, 0.9488124],
+        [0.4958990, 3.3755317, 0.9488124],
+        [0.5110966, 3.3538272, 0.8241572],
+        [0.3724961, 3.2567782, 0.8241572]
+      ],
+      "engine11FunctionKeys": true
+    }
+  ]
+}

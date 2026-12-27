@@ -1,0 +1,102 @@
+## LSFD CAD V1.0.5.7 · Estable
+
+- El lector de autorización local admite BOM UTF-8 y espacios exteriores. El gate de release exige HTTP 101, sesión autenticada y snapshot inicial en dos conexiones con el ASI del 7z.
+- V1.0.5.6 separó `config.defaults.ini` de `config.ini` personal para conservar la autorización durante una actualización.
+- V1.0.5.5 restauró las inscripciones fijas del TXD y calibró las once graduaciones de cada manómetro. V1.0.5.4 recuperó la tinta original de los mandos.
+- V1.0.5.3 corrigió la captura de la tecla T en la entrada de SA-MP DL-R1. V1.0.5.2 limitó los modelos públicos al Engine 11 autorizado, añadió comprobaciones de recursos y comparó el inventario del 7z con la distribución.
+- La entrega de mantenimiento publica el snapshot revisado, conserva el binario estable y añade la documentación técnica y el proceso de exportación.
+
+## LSFD CAD V1.0.5
+
+- Manual visual con 75 fichas, vocabulario de los dos paneles y renders Blender reutilizados.
+- Estado de MFC, diagramas conceptuales y gr?ficas de hasta 60 segundos en memoria.
+- Trece m?dulos de pr?ctica aislada con objetivos verificados y progreso local.
+
+## LSFD CAD V1.0.4
+
+- Renders del Firetruck 407 con iluminaci?n neutra y materiales originales.
+- Recorridos de mando con m?s poses y lentes de nivel independientes en el DFF y el CAD.
+- Tutorial hidr?ulico con lecturas de MFC y gu?a de la bomba en espa?ol.
+
+## LSFD CAD V1.0.3
+
+- Paneles ortogr?ficos del Firetruck 407 renderizados en Blender, con regiones de alta resoluci?n y capas m?viles vinculadas al estado hidr?ulico de MFC.
+- Compilaci?n Release x86 y flujo independiente para publicar compilados en GitHub Releases tras revisar los derechos de redistribuci?n y las credenciales.
+
+## LSFD CAD V0.9.2 ? MDC & Radio Hotfix
+
+- El MDC calcula el ?rea ?til desde el cursor real y omite el mapa interactivo cuando no cabe. Las teclas f?sicas y la pantalla procesan cada pulsaci?n por separado y las p?ginas cambian en l?mites seguros del frame.
+- Mantener \`<\` abre la radio con cursor. Soltarla inicia la salida, libera la entrada del juego y descarta la activaci?n autom?tica anterior. Una comunicaci?n nueva reactiva la vista semidesplegada durante 30 segundos.
+- Pruebas fuera del juego con Dear ImGui, DirectX9 y la l?gica de activaci?n de radio.
+
+## LSFD CAD V0.8.1 / MFC 0.8.1
+
+## V0.9.1 ? Intelligent Radio & MDT Overhaul
+
+- Terminal de despacho compacta con INC, MESSAGES, MAP, STATUS, FORMS y UTILS.
+- Controles f?sicos inferiores, brillo persistente y compensaci?n del material MDT del Engine 11.
+- ACK autenticado, direcci?n sin n?mero de propiedad y destino GPS manual.
+- Int?rprete IRI servidor, secuencias de clips existentes y fallback local.
+- Compose para Qwen2.5-1.5B-Instruct Q4_K_M mediante llama.cpp b6201.
+
+## V0.9 ? Interactive Mobile Data Terminal
+
+- Added the Engine 11 in-cab MDT, passenger-only local command, vehicle-anchored camera, RenderWare screen and physical key interaction.
+- Added local road guidance and shared CAD map and incident state on the MDT.
+- Added unit-scoped MDT status requests in MFC V0.8.2.
+- Reorganized client sources by subsystem and packaged the MDT profile and original sound bank with Mod Loader.
+
+## V0.8.1 ? Input capture and Mod Loader
+
+- Centralized Win32 and GTA input capture for Ctrl+O and the portable radio.
+- Added the Mod Loader packaging script and standalone input regression test.
+
+- Recupera las posiciones oculta, intermedia y desplegada del Motorola APX 8000, con transiciones de 320 ms y captura del puntero durante el uso de los mandos.
+- Muestra la radio en posicion intermedia al recibir trafico del canal sintonizado. La inactividad de 30 segundos oculta el HUD y conserva el audio.
+- Aplica partes de radio inequivocos sobre los ocho estados existentes mediante MFC desde clientes CAD autenticados. MFC publica y persiste los cambios y suprime duplicados.
+- Cerrar o cancelar un incidente libera las asignaciones y conserva el ultimo estado de la unidad por defecto.
+
+## LSFD CAD V0.8 / MFC 0.8.0
+
+- Motorola oculto al iniciar. Mantener la tecla de acceso muestra el cursor y soltarla inicia la espera de cinco segundos.
+- Audio local con reintento de inicializacion, cola limitada, prioridad de urgencias y reduccion del ambiente durante voces y alertas.
+- Telemetria autenticada por WebSocket con codigos predefinidos y lotes de contadores. Retencion de siete dias hasta 10.000 filas.
+- GSW como incidente EMS por /r2. Entrada simplificada de direccion, selector de areas y despacho de una sola linea.
+- Liberacion consistente de asignaciones y migracion SQLite 003.
+- Reconocimiento local de estados. La automatizacion compartida queda pendiente de identificar de forma verificable al emisor de radio.
+
+# Historial de cambios
+
+## Cliente V0.7.1
+
+- Unifica la version del cliente en la interfaz, registros y metadatos del ASI.
+
+## En desarrollo
+
+- Conexi?n autom?tica a MFC desde el paquete privado LSFD con pase firmado de miembro. El PIN Dispatcher sigue siendo independiente.
+- MFC 0.5.4 valida el pase firmado adem?s del acceso previo y conserva el protocolo CAD 1.
+
+- Base V0.7 con diagn?stico SARP de solo lectura desde MFC y acceso limitado a Dispatcher.
+- Versi?n del servidor visible en health y en la sesi?n CAD, con pruebas de sincronizaci?n y persistencia aisladas.
+- Sincronizado el c?digo del ASI con las mejoras locales de radio V0.6 ya presentes en el cliente.
+
+- MFC de producci?n como conexi?n CAD predeterminada y perfil independiente para desarrollo.
+- Gestor HTTP WinHTTP con cola, l?mites, cancelaci?n, diagn?sticos y registro de servicios MFC y SARP.
+- Validaci?n de salud MFC y pruebas de reconexi?n WebSocket fuera del juego.
+
+- Documentado el flujo de instalación, compilación y configuración de servidor y cliente.
+- Documentado el despliegue del servidor en [Dokploy](docs/DOKPLOY.md).
+- Aclarados los requisitos de autenticación para WSS y la gestión local del PIN.
+- Las versiones del cliente se publican con etiquetas `client-v*`.
+## V1.0.0-rc.1 — Interactive Fire Apparatus Systems
+
+- Integración experimental de Engine y Tiller con controles por proximidad, cámaras y captura del cursor dentro del ASI.
+- Sesiones por vehículo DL, simulación a 20 Hz y deltas de MFC a 5 Hz. Se conserva el protocolo CAD 1 para clientes anteriores.
+- Mantener E durante 800 ms, pulsar o arrastrar sobre el modelo y salir con ESC. No se requiere asignación MDT adicional. No se modifican las mangueras.
+- La actualización requiere validación en SA-MP. Los parámetros son ficticios y sólo sirven para entretenimiento.
+
+## V1.0.1 — Paneles de bombeo 2.5D
+
+- Firetruck 407 con una vista ortográfica por lado, capas móviles y detección en el espacio local del vehículo.
+- Indicador de pulsación sostenida y cursor de Windows. ESC cierra la sesión de operación.
+- Las dos vistas mantienen una simulación y una autorización de operación en MFC. La operación experimental de la aeroescala queda deshabilitada en el cliente.

@@ -1,0 +1,29 @@
+{
+  "groups": {
+    "LF11": [
+      "T11",
+      "E211"
+    ],
+    "TF11": [
+      "E11",
+      "E211",
+      "T11"
+    ]
+  },
+  "grouped": false,
+  "ranks": [
+    "Firefighter",
+    "Firefighter / Paramedic",
+    "Engineer",
+    "Captain",
+    "Battalion Chief"
+  ],
+  "positions": [
+    "",
+    "Company Officer",
+    "Apparatus Operator",
+    "Firefighter",
+    "Paramedic",
+    "Tillerman"
+  ]
+}

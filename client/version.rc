@@ -1,0 +1,25 @@
+#include <winver.h>
+#include "version.h"
+
+1 VERSIONINFO
+ FILEVERSION CAD_VERSION_NUMBERS
+ PRODUCTVERSION CAD_VERSION_NUMBERS
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "LSFD CAD " CAD_VERSION_LABEL " - Interactive Fire Apparatus Systems"
+      VALUE "FileVersion", CAD_VERSION_STRING
+      VALUE "ProductName", "LSFD CAD"
+      VALUE "ProductVersion", CAD_VERSION_STRING
+      VALUE "OriginalFilename", "LSFD_CAD.asi"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

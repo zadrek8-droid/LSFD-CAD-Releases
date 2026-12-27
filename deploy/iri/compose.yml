@@ -1,0 +1,42 @@
+services:
+  iri-model:
+    build:
+      context: ../..
+      dockerfile: deploy/iri/Dockerfile
+    image: lsfd-iri:llama-b6201
+    entrypoint: ["/bin/sh", "/usr/local/bin/download-model"]
+    volumes:
+      - iri-model:/models
+    restart: "no"
+    mem_limit: 128m
+    cpus: 0.5
+  iri-inference:
+    image: lsfd-iri:llama-b6201
+    depends_on:
+      iri-model:
+        condition: service_completed_successfully
+    entrypoint: ["/usr/local/bin/llama-server"]
+    command: ["--model", "/models/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+              "--host", "0.0.0.0", "--port", "8080", "--ctx-size", "6144",
+              "--threads", "2", "--parallel", "1", "--no-webui"]
+    environment:
+      LLAMA_API_KEY: ${IRI_API_KEY:?Set IRI_API_KEY through Dokploy}
+    volumes:
+      - iri-model:/models:ro
+    networks:
+      - mfc-iri
+    cpus: 2
+    mem_limit: 3g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+      start_period: 120s
+volumes:
+  iri-model:
+networks:
+  mfc-iri:
+    external: true
+    name: mfc-iri

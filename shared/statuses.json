@@ -1,0 +1,34 @@
+{
+  "QTR": [
+    "In Quarters",
+    "4CD6A0"
+  ],
+  "AVI": [
+    "Available",
+    "4CD6A0"
+  ],
+  "DSP": [
+    "Dispatched",
+    "56ACFF"
+  ],
+  "RAD": [
+    "Responding",
+    "56ACFF"
+  ],
+  "ONS": [
+    "On Scene",
+    "FFC15E"
+  ],
+  "TRN": [
+    "Transporting",
+    "BC99FF"
+  ],
+  "HSP": [
+    "At Hospital",
+    "BC99FF"
+  ],
+  "OOS": [
+    "Out of Service",
+    "FF717A"
+  ]
+}

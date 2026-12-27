@@ -1,0 +1,86 @@
+{
+  "METRO": [
+    "metro",
+    "metro fire communications",
+    "metro comunicaciones",
+    "central de comunicaciones",
+    "metro fire",
+    "metropolitan fire communications",
+    "dispatch(?:er)?"
+  ],
+  "E11": [
+    "e\\s*11",
+    "engine\\s*11",
+    "motor\\s*11",
+    "maquina\\s*11",
+    "motobomba\\s*11",
+    "bomba\\s*11"
+  ],
+  "E211": [
+    "e\\s*211",
+    "engine\\s*211",
+    "motor\\s*211",
+    "maquina\\s*211",
+    "motobomba\\s*211",
+    "bomba\\s*211"
+  ],
+  "T11": [
+    "t\\s*11",
+    "truck\\s*11",
+    "escala\\s*11",
+    "camion\\s*escala\\s*11",
+    "ladder\\s*11"
+  ],
+  "FR11": [
+    "fr\\s*11",
+    "fast\\s*response\\s*11",
+    "respuesta\\s*rapida\\s*11",
+    "fast\\s*responder\\s*11"
+  ],
+  "RA11": [
+    "ra\\s*11",
+    "rescue\\s*11",
+    "ambulancia\\s*11",
+    "rescate\\s*11",
+    "ambulance\\s*11",
+    "ra\\s*unit\\s*11"
+  ],
+  "RA211": [
+    "ra\\s*211",
+    "rescue\\s*211",
+    "ambulancia\\s*211",
+    "rescate\\s*211",
+    "ambulance\\s*211",
+    "ra\\s*unit\\s*211"
+  ],
+  "RA811": [
+    "ra\\s*811",
+    "rescue\\s*811",
+    "ambulancia\\s*811",
+    "rescate\\s*811",
+    "ambulance\\s*811",
+    "ra\\s*unit\\s*811"
+  ],
+  "BC2": [
+    "bc\\s*2",
+    "battalion\\s*2",
+    "batallon\\s*2",
+    "jefe\\s*de\\s*batallon\\s*2",
+    "battalion\\s*chief\\s*2"
+  ],
+  "LF11": [
+    "lf\\s*11",
+    "light\\s*force\\s*11",
+    "fuerza\\s*ligera\\s*11"
+  ],
+  "TF11": [
+    "tf\\s*11",
+    "task\\s*force\\s*11",
+    "fuerza\\s*de\\s*tarea\\s*11"
+  ],
+  "RA611": [
+    "ra\\s*611",
+    "rescue\\s*611",
+    "ambulancia\\s*611"
+  ]
+}

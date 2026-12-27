@@ -1,0 +1,50 @@
+param(
+  [Parameter(Mandatory)][string]$Archive,
+  [Parameter(Mandatory)][string]$CredentialFile,
+  [string]$SevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$archivePath = (Resolve-Path -LiteralPath $Archive).Path
+$credential = (Resolve-Path -LiteralPath $CredentialFile).Path
+$name = Split-Path -Leaf $credential
+if ($name -notin 'member-pass.txt','cad-access-token.txt') {
+  throw 'Use an already authorized member-pass.txt or cad-access-token.txt from the private distribution.'
+}
+$compiler = (Get-Item "$repo/dependencies/llvm-*/bin/i686-w64-mingw32-clang++.exe").FullName
+$parent = (New-Item -ItemType Directory -Force "$repo/build/release-auth").FullName
+$work = (New-Item -ItemType Directory (Join-Path $parent ([guid]::NewGuid().ToString('N')))).FullName
+if (!$work.StartsWith($parent+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) {
+  throw 'Release authentication staging path escaped its build directory.'
+}
+try {
+  & $SevenZip x $archivePath "-o$work" -y | Out-Null
+  if ($LASTEXITCODE) { throw 'Cannot extract the release archive.' }
+  $client = Join-Path $work 'modloader/LSFD CAD'
+  $data = Join-Path $client 'LSFD_CAD'
+  $asi = Join-Path $client 'LSFD_CAD.asi'
+  if ((Get-FileHash -LiteralPath $asi).Hash -ne
+      (Get-FileHash -LiteralPath "$repo/build/github/LSFD_CAD.asi").Hash) {
+    throw 'The candidate archive does not contain the current Release x86 build.'
+  }
+  foreach ($privateName in 'config.ini','member-pass.txt','cad-access-token.txt') {
+    if (Test-Path -LiteralPath (Join-Path $data $privateName)) {
+      throw 'The public archive contains an installed private configuration or credential.'
+    }
+  }
+  & $compiler -O2 -static -municode -std=c++17 "$repo/tests/release_auth_host.cpp" -o "$work/host.exe"
+  if ($LASTEXITCODE) { throw 'Cannot build the standalone x86 authentication harness.' }
+  Set-Content -LiteralPath (Join-Path $data 'config.ini') -Encoding ASCII -Value @(
+    '[Connection]','LogConnections=true','[Notifications]','SoundEnabled=false')
+  $log = Join-Path $data 'LSFD_Conexiones.log'
+  & "$work/host.exe" $asi anonymous
+  if ($LASTEXITCODE) { throw 'The public package did not reach the protected production endpoint as expected.' }
+  Copy-Item -LiteralPath $credential -Destination (Join-Path $data $name)
+  foreach ($attempt in 1,2) {
+    Remove-Item -LiteralPath $log
+    & "$work/host.exe" $asi authorized
+    if ($LASTEXITCODE) { throw "Packaged ASI failed authenticated connection $attempt." }
+  }
+} finally {
+  Remove-Item -LiteralPath $work -Recurse -Force
+}

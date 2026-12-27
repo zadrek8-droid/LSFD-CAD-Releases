@@ -1,0 +1,2338 @@
+{
+  "statusReport": {
+    "ambiguous": "\\b(?:pued[eo]n?|podria[n]?|confirme[n]?|confirmar|solicit[oa]n?|necesit[oa]n?|avise[n]?|cuando|si|favor|dirijase|proceda|antes|estaba[n]?|estuvo|dijo|reporto|estara|todavia no|ya no|rumbo|regresando|retornando|pendiente)\\b",
+    "negated": "\\b(?:no|nunca|tampoco|negativo)\\b",
+    "patterns": {
+      "OOS": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:no (?:esta |se encuentra )?disponible|fuera de servicio|inoperativ[oa]|oos|out of service)(?: (?:metro|central|cambio))?$",
+      "HSP": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:estamos? |se encuentra |ya )?en (?:el )?hospital(?: (?:central|general|all saints|county general|[0-9]+))?|(?:llegamos|llego|arribamos|arribo|arribad[oa]) (?:al|a|en) hospital(?: (?:central|general|all saints|county general|[0-9]+))?|at hospital|hsp)(?: (?:metro|central|cambio))?$",
+      "TRN": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:traslad|transport)(?:ando|amos|a)(?: (?:un |al |el )?paciente)?(?: (?:al hospital|a (?:un )?centro medico)(?: (?:central|general|all saints|county general|[0-9]+))?)?|transporte (?:de paciente |medico )?al hospital|traslado medico en curso|transporting|trn)(?: (?:metro|central|cambio))?$",
+      "ONS": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:estamos? |se encuentra |ya )?en (?:la )?escena|(?:ya )?en el lugar(?: del incidente)?|(?:llegamos|llego|arribamos|arribo|arribad[oa]) (?:al lugar|al incidente|a la escena)|on scene|ons)(?: (?:metro|central|cambio))?$",
+      "RAD": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:en (?:ruta|camino)|respondiendo|respondemos|acudiendo)(?: (?:al incidente|al lugar|a la emergencia|al llamado))?|responding|rad)(?: (?:metro|central|cambio))?$",
+      "DSP": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:unidad )?(?:despachad[oa]|asignad[oa])(?: al incidente)?|asignacion confirmada|dispatched|dsp)(?: (?:metro|central|cambio))?$",
+      "QTR": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:nuevamente |de nuevo |ya |estamos? )?en (?:la )?(?:estacion|base|cuartel)(?: \\d+)?|(?:llegamos|llego|arribamos|arribo|arribad[oa]) (?:a la|a|al) (?:estacion|base|cuartel)(?: \\d+)?|in quarters|qtr)(?: (?:metro|central|cambio))?$",
+      "AVI": "^(?:(?:metro|central|unidad|reporta|reportamos|informo|informamos|confirmo|confirmamos|actualmente) )*(?:(?:(?:ahora|nuevamente|de nuevo|ya|estamos?|se encuentra) )?(?:disponible|operativ[oa]|en servicio|(?:en )?ronda movil|libre)(?: nuevamente| de nuevo)?|available|avi)(?: (?:metro|central|cambio))?$"
+    }
+  },
+  "chat": [],
+  "englishTerms": "\\b(?:fire|fires|firefighting|dispatch|dispatcher|respond|responds|responding|responded|response|enroute|en route|on way|on scene|scene|incident|available|unavailable|busy|maintenance|mechanical|returning|return to|in quarters|out of service|in service|refueling|fueling|restocking|crew change|station coverage|standing by|standby|staging|cancelled|canceled|disregard|patient contact|patient found|gunshot|gunshot wound|stab wound|cardiac arrest|unconscious|critical patient|multiple patients|mass casualty|overdose|respiratory distress|difficulty breathing|chest pain|bleeding|transporting|at hospital|hospital clear|smoke showing|fire showing|working fire|fire extension|interior attack|defensive operations|water supply|ventilation|primary search|secondary search|knockdown|under control|extinguished|overhaul|evacuation|exposure protection|command established|command terminated|mayday|emergency traffic|traffic collision|extrication|technical rescue|gas leak|fuel spill|hazardous materials|wires down|scene secure|false alarm|additional resources|additional engine|additional truck|additional rescue|als rescue|bls rescue|battalion chief|police assistance|heavy rescue|us&r|air support|second alarm|additional personnel|additional equipment|tow truck|power company|gas company|traffic control|medical assistance|roger|affirmative|negative|stand by|say again|radio check|loud and clear|unable to copy|nothing to report|additional information|switching channels|hold radio traffic|resume normal radio traffic|status check|confirm location|confirm availability|continue response|cancel response|central ops|fire dispatch|ems dispatch|command|tac(?: 12| 14| 20)?|request(?:s|ed|ing)?|need(?:s|ed|ing)?|require(?:s|d|ing)?|ask(?:s|ed|ing)?|send|sends|sending|sent|additional|extra|another|more|support|backup|resources|engine|truck|rescue|ambulance|police|officer|battalion|chief|heavy|equipment|personnel|firefighter|power|company|water|medical|copy|copied|receive|received|acknowledge|acknowledged|repeat|repeating|repeated|positive|correct|clear|report)\\b",
+  "exclude": "\\(\\(|\\)\\)|\\b(ooc|admin|administrador|sistema)\\b",
+  "negations": "no|sin|nunca|tampoco|ni|ningun|ninguna|descartad[oa]|niega|ninguno|jamas|falso|descarten|niegan|carece|ningunos|ningunas",
+  "request": "solicit[a-z]*|necesit[a-z]*|requier[a-z]*|requer[a-z]*|pid[a-z]*|pedir|pedimos|envi[a-z]*|despach[a-z]*|mand[a-z]*|precis[a-z]*|adicional(?:es)?|apoyo|refuerzos? para|urgente",
+  "rules": [
+    {
+      "event": "responding",
+      "pattern": "respondiendo|respondemos|respondo|acudo|acudimos|acudimos al llamado|nos dirigimos al incidente|salimos al aviso|en desplazamiento|desplazandonos|en respuesta|en transito|en camino|en ruta|acudiendo|movilizando|de camino|responden|respond[eia]ndo|respondere|acud(?:o|imos|en|iendo)|movilizad[oa]s?|en marcha|saliendo al aviso|rumbo al incidente|voy al llamado",
+      "category": "general",
+      "priority": 10,
+      "audio": "responding"
+    },
+    {
+      "event": "on_scene",
+      "pattern": "llegamos|llegado|llegue|llegada a escena|arribo al lugar|en zona|en punto|en (?:la )?escena|en (?:el )?lugar|(?:hemos )?llegado|arribamos|en sitio|llegada|arribo|arribando|arribad[oa]s?|lleg(?:ue|amos|ando)|presente en escena|en ubicacion",
+      "category": "general",
+      "priority": 10,
+      "audio": "on_scene",
+      "concepts": [
+        "escena|lugar|sitio|punto",
+        "presentes|llegamos|arribo|llegada"
+      ]
+    },
+    {
+      "event": "available",
+      "pattern": "disponibles|disponible|operativa|operativas|libres|disponibles?|operativos?|libres?|operativo|libre",
+      "category": "general",
+      "priority": 10,
+      "audio": "available"
+    },
+    {
+      "event": "unavailable",
+      "pattern": "no disponibles|no libres|no operativas|no estoy disponible|no estamos disponibles|indisponible|no (?:estamos |esta )?disponibles?|indisponibles?|ocupados?|no operativos?|ocupad[oa]s?|no libre|no operativa|fuera de disponibilidad",
+      "category": "general",
+      "priority": 50,
+      "audio": "unavailable"
+    },
+    {
+      "event": "maintenance",
+      "pattern": "revisando la unidad|mantenimiento preventivo|reparaciones|mantenimiento|taller|revision mecanica|reparacion(?:es)?|reparando|revision|en mecanico|servicio de taller",
+      "category": "general",
+      "priority": 50,
+      "audio": "maintenance"
+    },
+    {
+      "event": "mechanical",
+      "pattern": "fallo mecanico|problemas? mecanicos?|averia|averias?|averiad[oa]s?|falla(?:s)? mecanicas?|desperfecto",
+      "category": "general",
+      "priority": 10,
+      "audio": "mechanical"
+    },
+    {
+      "event": "returning",
+      "pattern": "regresando a (?:la )?(?:base|estacion)|retorno a base|regreso|regresando|regresamos|retorno|retornando|retornamos|volviendo|volvemos",
+      "category": "general",
+      "priority": 10,
+      "audio": "returning"
+    },
+    {
+      "event": "in_quarters",
+      "pattern": "en la base|en la estacion|en el cuartel|en (?:la )?(?:base|estacion)|en cuartel|dentro de estacion",
+      "category": "general",
+      "priority": 10,
+      "audio": "in_quarters"
+    },
+    {
+      "event": "out_of_service",
+      "pattern": "fuera de servicio|oos|fuera de operacion|inoperativo|fuera de linea",
+      "category": "general",
+      "priority": 10,
+      "audio": "out_of_service"
+    },
+    {
+      "event": "in_service",
+      "pattern": "(?:de nuevo |volvemos )?en servicio|restablec(?:ido|iendo) servicio|restablecimiento del servicio|de vuelta en servicio|servicio restablecido",
+      "category": "general",
+      "priority": 10,
+      "audio": "in_service"
+    },
+    {
+      "event": "refueling",
+      "pattern": "cargando combustible|repostando combustible|carga de gasolina|reabasteciendo combustible|repostando|repostaje|repostamos|cargando gasolina|carga de combustible|poniendo (?:combustible|gasolina)|cargando diesel|llenando el tanque",
+      "category": "general",
+      "priority": 10,
+      "audio": "refueling"
+    },
+    {
+      "event": "restocking",
+      "pattern": "reponiendo (?:equipo|material)|reabastecimiento|reabasteciendo|reponiendo insumos",
+      "category": "general",
+      "priority": 10,
+      "audio": "restocking"
+    },
+    {
+      "event": "crew_change",
+      "pattern": "cambio de (?:turno|guardia)|relevo|cambio de personal",
+      "category": "general",
+      "priority": 10,
+      "audio": "crew_change"
+    },
+    {
+      "event": "coverage",
+      "pattern": "cobertura de estacion|cobertura|cubriendo estacion",
+      "category": "general",
+      "priority": 10,
+      "audio": "coverage"
+    },
+    {
+      "event": "standing_by",
+      "pattern": "a la espera|en espera|esperando",
+      "category": "general",
+      "priority": 10,
+      "audio": "standing_by",
+      "generalOnly": true
+    },
+    {
+      "event": "staging",
+      "pattern": "zona de espera|zona de concentracion|preposicionamiento",
+      "category": "general",
+      "priority": 10,
+      "audio": "staging"
+    },
+    {
+      "event": "cancelled",
+      "pattern": "cancelad[oa]s?|cancelacion|cancelamos",
+      "category": "general",
+      "priority": 10,
+      "audio": "cancelled"
+    },
+    {
+      "event": "disregard",
+      "pattern": "ignorar|desestimen|sin efecto|desestimar|ignoren",
+      "category": "general",
+      "priority": 10,
+      "audio": "disregard"
+    },
+    {
+      "event": "incident_complete",
+      "pattern": "incidente (?:finalizado|terminado|completo)|servicio finalizado|incidente cerrado|fin del servicio",
+      "category": "general",
+      "priority": 10,
+      "audio": "incident_complete"
+    },
+    {
+      "event": "patient_contact",
+      "pattern": "contacto paciente|contactamos con paciente|en contacto con paciente|contacto con (?:el )?paciente|paciente localizado",
+      "category": "medical",
+      "priority": 10,
+      "audio": "patient_contact"
+    },
+    {
+      "event": "no_patient",
+      "pattern": "no hay pacientes|no hemos localizado paciente|no encontramos pacientes|sin paciente|no (?:hay |encontramos )paciente|no localizamos paciente|paciente no encontrado|sin pacientes",
+      "category": "medical",
+      "priority": 110,
+      "audio": "no_patient"
+    },
+    {
+      "event": "gunshot_wound",
+      "pattern": "heridas por arma de fuego|herida de bala|herido de bala|gsw|(?:herid[oa]|impacto) (?:de |por )(?:bala|arma de fuego)|gsw(?:s)?|herid[oa]s? (?:de|por) (?:disparos?|bala[s]?)|impactos? de bala|balead[oa]s?|lesion por proyectil",
+      "category": "medical",
+      "priority": 10,
+      "audio": "gunshot_wound",
+      "concepts": [
+        "herid[oa]s?|impactos?|lesion(?:es)?",
+        "bala[s]?|proyectil(?:es)?|disparos?"
+      ],
+      "acronymContext": "pacientes?|tenemos|report[a-z]*|confirma[a-z]*|victimas?|en escena|en curso|inicio|inici[a-z]*|realiz[a-z]*|requiere|necesita|fuga|derrame",
+      "acronyms": "gsw[s]?|cpr|rcp|pcr|haz ?mat"
+    },
+    {
+      "event": "stab_wound",
+      "pattern": "herida por arma blanca|apunalado|apunalamientos|apunalad[oa]|herida (?:de|por) arma blanca|punzalada|punalad[ao]s?|apunalamientos?|arma blanca",
+      "category": "medical",
+      "priority": 10,
+      "audio": "stab_wound"
+    },
+    {
+      "event": "cardiac_arrest",
+      "pattern": "pcr|paro (?:cardiaco|cardiorrespiratorio)|paro cardiaco|paro cardiorrespiratorio",
+      "category": "medical",
+      "priority": 10,
+      "audio": "cardiac_arrest",
+      "concepts": [
+        "paro",
+        "cardiaco|cardiorrespiratorio"
+      ],
+      "acronymContext": "pacientes?|tenemos|report[a-z]*|confirma[a-z]*|victimas?|en escena|en curso|inicio|inici[a-z]*|realiz[a-z]*|requiere|necesita|fuga|derrame",
+      "acronyms": "gsw[s]?|cpr|rcp|pcr|haz ?mat"
+    },
+    {
+      "event": "cpr",
+      "pattern": "rcp|reanimacion en curso|cpr|reanimacion cardiopulmonar|compresiones toracicas",
+      "category": "medical",
+      "priority": 10,
+      "audio": "cpr",
+      "acronymContext": "pacientes?|tenemos|report[a-z]*|confirma[a-z]*|victimas?|en escena|en curso|inicio|inici[a-z]*|realiz[a-z]*|requiere|necesita|fuga|derrame",
+      "acronyms": "gsw[s]?|cpr|rcp|pcr|haz ?mat"
+    },
+    {
+      "event": "unconscious",
+      "pattern": "inconsciente|inconscien(?:te[s]?|cia)|no responde a estimulos",
+      "category": "medical",
+      "priority": 10,
+      "audio": "unconscious"
+    },
+    {
+      "event": "critical",
+      "pattern": "paciente critico|pacientes? critic[oa]s?|estado critico",
+      "category": "medical",
+      "priority": 10,
+      "audio": "critical",
+      "concepts": [
+        "pacientes?|victimas?",
+        "critic[oa]s?"
+      ]
+    },
+    {
+      "event": "multiple",
+      "pattern": "multiples pacientes|varios pacientes|pacientes multiples|varios lesionados|multiples heridos",
+      "category": "medical",
+      "priority": 10,
+      "audio": "multiple",
+      "concepts": [
+        "pacientes|heridos",
+        "multiples|varios"
+      ]
+    },
+    {
+      "event": "mci",
+      "pattern": "multiples victimas|incidente con multiples victimas|mci",
+      "category": "medical",
+      "priority": 10,
+      "audio": "mci"
+    },
+    {
+      "event": "overdose",
+      "pattern": "sobredosis",
+      "category": "medical",
+      "priority": 10,
+      "audio": "overdose"
+    },
+    {
+      "event": "respiratory",
+      "pattern": "distres respiratorio|insuficiencia respiratoria",
+      "category": "medical",
+      "priority": 10,
+      "audio": "respiratory"
+    },
+    {
+      "event": "breathing",
+      "pattern": "dificultad (?:respiratoria|para respirar)|disnea|dificultades respiratorias|dificultad para respirar",
+      "category": "medical",
+      "priority": 10,
+      "audio": "breathing"
+    },
+    {
+      "event": "chest_pain",
+      "pattern": "dolor (?:toracico|de pecho)|dolor en (?:el )?pecho",
+      "category": "medical",
+      "priority": 10,
+      "audio": "chest_pain"
+    },
+    {
+      "event": "trauma",
+      "pattern": "politrauma|paciente traumatico|traumatismos?|trauma|politraumatizad[oa]s?",
+      "category": "medical",
+      "priority": 10,
+      "audio": "trauma"
+    },
+    {
+      "event": "bleeding",
+      "pattern": "hemorragia grave|sangrado severo|hemorragias?|sangrado abundante",
+      "category": "medical",
+      "priority": 10,
+      "audio": "bleeding"
+    },
+    {
+      "event": "trapped",
+      "pattern": "paciente atrapado|pacient[es]+ atrapad[oa]s?|persona atrapada|atrapamiento",
+      "category": "medical",
+      "priority": 10,
+      "audio": "trapped",
+      "concepts": [
+        "atrapad[oa]s?",
+        "pacientes?|personas?"
+      ]
+    },
+    {
+      "event": "refusal",
+      "pattern": "negativa al traslado|rechaza el transporte|rechaza (?:el )?traslado|negativa de traslado|rechaza transporte|se niega al traslado|refusa traslado",
+      "category": "medical",
+      "priority": 55,
+      "audio": "refusal"
+    },
+    {
+      "event": "no_transport",
+      "pattern": "sin traslado|no requiere traslado|no requiere transporte|no necesita traslado|sin transporte",
+      "category": "medical",
+      "priority": 55,
+      "audio": "no_transport"
+    },
+    {
+      "event": "transporting",
+      "pattern": "traslado hospitalario|trasladando|transportando|trasladamos|transportamos|transporte hospitalario",
+      "category": "medical",
+      "priority": 55,
+      "audio": "transporting",
+      "units": [
+        "RA11",
+        "RA211",
+        "RA811",
+        "RA611"
+      ]
+    },
+    {
+      "event": "at_hospital",
+      "pattern": "en centro medico|en (?:el )?hospital|llegamos al hospital|arribamos al hospital",
+      "category": "medical",
+      "priority": 55,
+      "audio": "at_hospital",
+      "units": [
+        "RA11",
+        "RA211",
+        "RA811",
+        "RA611"
+      ]
+    },
+    {
+      "event": "hospital_clear",
+      "pattern": "alta hospitalaria|liberacion hospitalaria|libre del hospital|saliendo del hospital",
+      "category": "medical",
+      "priority": 55,
+      "audio": "hospital_clear",
+      "units": [
+        "RA11",
+        "RA211",
+        "RA811",
+        "RA611"
+      ]
+    },
+    {
+      "event": "deceased",
+      "pattern": "fallecid[oa]|fallecimiento|sin vida|deceso",
+      "category": "medical",
+      "priority": 10,
+      "audio": "deceased"
+    },
+    {
+      "event": "investigating",
+      "pattern": "investig[a-z]*",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "investigating",
+      "concepts": [
+        "investig(?:amos|ando|o|acion)",
+        "zona|escena|incidente|origen|causa"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "nothing_showing",
+      "pattern": "nada visible",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "nothing_showing",
+      "concepts": [
+        "nada|ninguna senal|ausencia",
+        "visible|a la vista|aparente"
+      ],
+      "span": 76,
+      "rejectRequest": true,
+      "consumedNegation": "ninguna senal"
+    },
+    {
+      "event": "smoke_showing",
+      "pattern": "humo visible|vemos humo",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "smoke_showing",
+      "concepts": [
+        "humo",
+        "visibles?|vemos|observamos|a la vista"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "fire_showing",
+      "pattern": "llamas? visibles?|vemos llamas",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "fire_showing",
+      "concepts": [
+        "llamas?",
+        "visibles?|vemos|observamos|a la vista"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "working_fire",
+      "pattern": "incendio confirmado|incendio estructural",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "working_fire",
+      "concepts": [
+        "incendios?",
+        "confirm(?:ad[oa]s?|amos)|estructural"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "extension",
+      "pattern": "propag[a-z]* (?:el )?(?:fuego|incendio)|fuego propagandose",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "extension",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "propag(?:andose|ando|ad[oa]s?)|extendiendose|avanza|se extiende"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "interior",
+      "pattern": "ataque interior|operaciones interiores|ingresamos a la estructura|(?:ingres(?:ando|amos)|penetr(?:ando|amos)|entr(?:ando|amos)) (?:a|en|al) (?:la |el )?(?:estructura|edificio|interior)",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "interior",
+      "concepts": [
+        "(?:ataque|operaciones|ofensiva)",
+        "interior(?:es)?|desde dentro|por dentro"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "defensive",
+      "pattern": "ataque defensivo|operaciones defensivas",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "defensive",
+      "concepts": [
+        "(?:ataque|operaciones|ofensiva)",
+        "defensiv[oa]s?|en defensa"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "water_supply",
+      "pattern": "abastecimiento establecido|suministro de agua (?:listo|disponible)",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "water_supply",
+      "concepts": [
+        "(?:abastecimiento|suministro)(?: de agua)?",
+        "establecid[oa]s?|establecimos|garantizad[oa]s?|list[oa]s?|disponibles?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "ventilation",
+      "pattern": "ventilando|ventilacion iniciada|iniciamos (?:la )?ventilacion|ventilacion en curso",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "ventilation",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "(?:inici(?:ad[oa]s?|amos|ando)|en curso|en progreso|comenz(?:amos|ando)|realizando|en marcha)"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "primary_search",
+      "pattern": "busqueda primaria (?:iniciada|en curso)",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "primary_search",
+      "concepts": [
+        "(?:busqued[ao]s?|reconocimient[oa]s?|rastreo|registrando)",
+        "primari[oa]s?",
+        "(?:inici(?:ad[oa]s?|amos|ando)|en curso|en progreso|comenz(?:amos|ando)|realizando|en marcha)"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "primary_clear",
+      "pattern": "busqueda primaria (?:negativa|sin victimas)",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "primary_clear",
+      "concepts": [
+        "(?:busqued[ao]s?|reconocimient[oa]s?|rastreo|registrando)",
+        "primari[oa]s?",
+        "negativ[oa]s?|despejad[oa]s?|sin victimas"
+      ],
+      "span": 76,
+      "consumedNegation": "sin victimas",
+      "rejectRequest": true
+    },
+    {
+      "event": "secondary_clear",
+      "pattern": "busqueda secundaria (?:negativa|sin victimas)",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "secondary_clear",
+      "concepts": [
+        "(?:busqued[ao]s?|reconocimient[oa]s?|rastreo|registrando)",
+        "secundari[oa]s?",
+        "negativ[oa]s?|despejad[oa]s?|sin victimas"
+      ],
+      "span": 76,
+      "consumedNegation": "sin victimas",
+      "rejectRequest": true
+    },
+    {
+      "event": "knockdown",
+      "pattern": "fuego abatido|abatimos (?:el )?fuego",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "knockdown",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "abatid[oa]s?|abatimos|derribamos|derribad[oa]s?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "fire_under_control",
+      "pattern": "incendio controlado|fuego bajo control|incendio bajo control|fuego controlado|controlamos el incendio",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "fire_under_control",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "bajo control|controlad[oa]s?|controlamos|controlado[s]?|conseguimos controlar|logramos controlar"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "fire_extinguished",
+      "pattern": "fuego extinguido|incendio apagado|extincion finalizada|extincion (?:completada|terminada|concluida)",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "fire_extinguished",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "extinguid[oa]s?|extinguimos|apagad[oa]s?|apagamos|sofocad[oa]s?|sofocamos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "overhaul",
+      "pattern": "remocion en curso|revisando escombros",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "overhaul",
+      "concepts": [
+        "remocion|escombros",
+        "en curso|removiendo|retirando|revisamos|revisando"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "evacuation",
+      "pattern": "evacuacion de (?:la estructura|ocupantes)|evacuando la estructura",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "evacuation",
+      "concepts": [
+        "evacuacion|evacu(?:ando|amos)|desaloj(?:ando|amos|o)",
+        "estructura|edificio|ocupantes?|inmueble"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "exposure",
+      "pattern": "exposiciones afectadas|exposicion amenazada",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "exposure",
+      "concepts": [
+        "exposicion(?:es)?|edificio(?:s)? colindante(?:s)?",
+        "amenazad[oa]s?|afectad[oa]s?|en riesgo|en peligro"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "command_established",
+      "pattern": "mando establecido",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "command_established",
+      "units": [
+        "BC2"
+      ],
+      "concepts": [
+        "mando",
+        "establecid[oa]|establecimos|instalad[oa]|instalamos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "command_terminated",
+      "pattern": "mando finalizado|mando desactivado",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "command_terminated",
+      "units": [
+        "BC2"
+      ],
+      "concepts": [
+        "mando",
+        "(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))|desactiv(?:ad[oa]|amos)|cerrad[oa]|cerramos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "mayday",
+      "pattern": "bombero atrapado|bombero perdido|auxilio bombero",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "mayday",
+      "urgent": true,
+      "concepts": [
+        "bomberos?",
+        "atrapad[oa]s?|perdid[oa]s?|auxilio|en peligro"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "emergency_traffic",
+      "pattern": "trafico de emergencia",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "emergency_traffic",
+      "urgent": true,
+      "concepts": [
+        "trafico|transmision|comunicaciones",
+        "de emergencia|emergencia por radio"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "collision",
+      "pattern": "accidente de trafico|colision vehicular|colision|accidente|choque|accidente vehicular",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "collision"
+    },
+    {
+      "event": "extrication_required",
+      "pattern": "extricacion necesaria|requiere extricacion|requiere desencarcelacion",
+      "category": "rescue",
+      "priority": 55,
+      "audio": "extrication_required"
+    },
+    {
+      "event": "extrication_progress",
+      "pattern": "extricacion en curso|extricando|desencarcelacion en curso|extricacion|desencarcelacion",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "extrication_progress"
+    },
+    {
+      "event": "extrication_complete",
+      "pattern": "extricacion completa|extricacion finalizada|desencarcelacion completa",
+      "category": "rescue",
+      "priority": 55,
+      "audio": "extrication_complete"
+    },
+    {
+      "event": "technical",
+      "pattern": "rescate tecnico",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "technical"
+    },
+    {
+      "event": "gas_leak",
+      "pattern": "fuga de gas|escape de gas",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "gas_leak",
+      "concepts": [
+        "fuga|escape",
+        "gas"
+      ]
+    },
+    {
+      "event": "fuel_spill",
+      "pattern": "derrame de combustible|derrame de gasolina",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "fuel_spill",
+      "concepts": [
+        "derrame",
+        "combustible|gasolina"
+      ]
+    },
+    {
+      "event": "hazmat",
+      "pattern": "materiales peligrosos|haz ?mat|sustancias peligrosas|matpel",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "hazmat",
+      "acronymContext": "pacientes?|tenemos|report[a-z]*|confirma[a-z]*|victimas?|en escena|en curso|inicio|inici[a-z]*|realiz[a-z]*|requiere|necesita|fuga|derrame",
+      "acronyms": "gsw[s]?|cpr|rcp|pcr|haz ?mat"
+    },
+    {
+      "event": "wires",
+      "pattern": "cables caidos|lineas caidas",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "wires"
+    },
+    {
+      "event": "hazard_secured",
+      "pattern": "peligro controlado|peligro asegurado|riesgo controlado",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "hazard_secured"
+    },
+    {
+      "event": "secure",
+      "pattern": "escena (?:segura|asegurada)|lugar seguro",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "secure"
+    },
+    {
+      "event": "unsafe",
+      "pattern": "escena (?:no segura|insegura)|escena no asegurada|lugar inseguro",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "unsafe",
+      "concepts": [
+        "escena",
+        "insegura"
+      ]
+    },
+    {
+      "event": "false_alarm",
+      "pattern": "falsa alarma|alarma falsa",
+      "category": "rescue",
+      "priority": 10,
+      "audio": "false_alarm"
+    },
+    {
+      "event": "request_engine",
+      "pattern": "motobomba|motores?|motor|maquinas?|motobombas?",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_engine",
+      "requires": "request"
+    },
+    {
+      "event": "request_truck",
+      "pattern": "escalera|unidad escala|camion escalera|escalas?|camion de escala",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_truck",
+      "requires": "request",
+      "excludeTacticalContext": "despleg(?:ar|ando|amos)|despliegue|extender|extendiendo|extension"
+    },
+    {
+      "event": "request_heavy",
+      "pattern": "rescate pesado",
+      "category": "requests",
+      "priority": 110,
+      "audio": "request_heavy",
+      "requires": "request",
+      "concepts": [
+        "pesado",
+        "rescate"
+      ]
+    },
+    {
+      "event": "request_rescue",
+      "pattern": "ambulancias?|unidad de rescate",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_rescue",
+      "requires": "request",
+      "implicit": "ambulancia urgente"
+    },
+    {
+      "event": "request_als",
+      "pattern": "als|paramedico|paramedicos|soporte vital avanzado|paramedicos?",
+      "category": "requests",
+      "priority": 110,
+      "audio": "request_als",
+      "requires": "request"
+    },
+    {
+      "event": "request_bls",
+      "pattern": "bls|soporte vital basico",
+      "category": "requests",
+      "priority": 110,
+      "audio": "request_bls",
+      "requires": "request"
+    },
+    {
+      "event": "request_battalion",
+      "pattern": "jefe de turno|supervisor|jefe de batallon|batallon|jefe",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_battalion",
+      "requires": "request"
+    },
+    {
+      "event": "request_police",
+      "pattern": "policia|apoyo de policia|oficiales|(?:presencia |apoyo )?policial|policias?|policial",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_police",
+      "requires": "request",
+      "implicit": "apoyo policial"
+    },
+    {
+      "event": "request_resources",
+      "pattern": "refuerzos adicionales|recursos adicionales|refuerzos?|adicionales|mas recursos|recursos|apoyo",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_resources",
+      "requires": "explicit",
+      "implicit": "refuerzos adicionales|recursos adicionales|solicitud de apoyo|refuerzos urgentes|mas recursos urgentes"
+    },
+    {
+      "event": "request_hazmat",
+      "pattern": "hazmat|matpel|materiales peligrosos",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_hazmat",
+      "requires": "request"
+    },
+    {
+      "event": "request_usar",
+      "pattern": "rescate urbano|busqueda y rescate urbano",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_usar",
+      "requires": "request"
+    },
+    {
+      "event": "request_air",
+      "pattern": "helicoptero|helicopteros|apoyo aereo|unidad aerea",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_air",
+      "requires": "request",
+      "implicit": "apoyo aereo"
+    },
+    {
+      "event": "request_second",
+      "pattern": "segunda alarma|2a alarma",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_second",
+      "requires": "request",
+      "implicit": "segunda alarma",
+      "concepts": [
+        "segunda|2a|2da",
+        "alarma"
+      ]
+    },
+    {
+      "event": "request_personnel",
+      "pattern": "mas personal|personal adicional|personal|bomberos",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_personnel",
+      "requires": "request"
+    },
+    {
+      "event": "request_equipment",
+      "pattern": "mas material|material adicional|equipo adicional|equipamiento|material|herramientas|equipo",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_equipment",
+      "requires": "request"
+    },
+    {
+      "event": "request_tow",
+      "pattern": "vehiculo de remolque|grua|remolque",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_tow",
+      "requires": "request"
+    },
+    {
+      "event": "request_power",
+      "pattern": "compania de luz|compania electrica|compania de electricidad|empresa electrica",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_power",
+      "requires": "request"
+    },
+    {
+      "event": "request_gas",
+      "pattern": "compania de gas|empresa de gas",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_gas",
+      "requires": "request"
+    },
+    {
+      "event": "request_traffic",
+      "pattern": "control de trafico|control vial|corte de trafico|cierre vial",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_traffic",
+      "requires": "request"
+    },
+    {
+      "event": "request_medical",
+      "pattern": "asistencia medica|apoyo medico|ayuda medica",
+      "category": "requests",
+      "priority": 70,
+      "audio": "request_medical",
+      "requires": "request"
+    },
+    {
+      "event": "request_water",
+      "pattern": "solicitamos agua|necesitamos agua|pedimos agua|solicito abastecimiento de agua|requerimos agua",
+      "category": "FIRE_TAC",
+      "priority": 90,
+      "audio": "request_water",
+      "requires": "request",
+      "concepts": [
+        "(?:solicit(?:amos|o|ando|ad[oa]s?)|pedimos|pido|requ(?:erimos|iero)|necesit(?:amos|o))",
+        "agua"
+      ],
+      "span": 76,
+      "rejectRequest": false
+    },
+    {
+      "event": "roger",
+      "pattern": "enterados|recibidos|copiamos|copiado|recibido|enterado|copio|recibimos|10 4",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "roger"
+    },
+    {
+      "event": "affirmative",
+      "pattern": "afirmativo|correcto|confirmado",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "affirmative"
+    },
+    {
+      "event": "negative",
+      "pattern": "negativo",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "negative"
+    },
+    {
+      "event": "standby",
+      "pattern": "espera un momento|quede en espera|espere|esperen|mantengase a la espera",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "standby",
+      "generalOnly": true
+    },
+    {
+      "event": "repeat",
+      "pattern": "repita|repite|repitan|repetir|repetir mensaje",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "repeat"
+    },
+    {
+      "event": "radio_check",
+      "pattern": "prueba de radio|chequeo de radio|comprobacion de radio",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "radio_check"
+    },
+    {
+      "event": "loud_clear",
+      "pattern": "fuerte y claro|fuerte claro|cinco de cinco",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "loud_clear",
+      "concepts": [
+        "fuerte",
+        "claro"
+      ]
+    },
+    {
+      "event": "unable_to_copy",
+      "pattern": "no copio|no se entiende|no he copiado|no escucho",
+      "category": "traffic",
+      "priority": 110,
+      "audio": "unable_to_copy"
+    },
+    {
+      "event": "nothing_report",
+      "pattern": "nada que reportar|sin novedad(?:es)?",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "nothing_report"
+    },
+    {
+      "event": "additional_information",
+      "pattern": "informacion adicional|datos adicionales",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "additional_information"
+    },
+    {
+      "event": "switch_channel",
+      "pattern": "cambiando de canal|cambio de canal|cambiamos de canal",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "switch_channel"
+    },
+    {
+      "event": "hold_radio_traffic",
+      "pattern": "silencio de radio|detener trafico",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "hold_radio_traffic"
+    },
+    {
+      "event": "resume_radio_traffic",
+      "pattern": "reanudar trafico|reanuden trafico",
+      "category": "traffic",
+      "priority": 10,
+      "audio": "resume_radio_traffic"
+    },
+    {
+      "event": "status_check",
+      "pattern": "informe estado|reporte estado|estado actual|confirme estado",
+      "category": "traffic",
+      "priority": 110,
+      "audio": "status_check"
+    },
+    {
+      "event": "confirm_location",
+      "pattern": "confirmen ubicacion|confirme su ubicacion|confirme ubicacion|confirme localizacion|confirme posicion|confirmacion de ubicacion",
+      "category": "traffic",
+      "priority": 180,
+      "audio": "confirm_location"
+    },
+    {
+      "event": "confirm_available",
+      "pattern": "confirmen disponibilidad|confirme su disponibilidad|confirme disponibilidad|confirme si disponible|confirmacion de disponibilidad|solicit[a-z]* confirmar (?:la )?disponibilidad",
+      "category": "traffic",
+      "priority": 180,
+      "audio": "confirm_available"
+    },
+    {
+      "event": "continue_response",
+      "pattern": "continue respuesta|continue respondiendo|continue con la respuesta",
+      "category": "traffic",
+      "priority": 180,
+      "audio": "continue_response"
+    },
+    {
+      "event": "cancel_response",
+      "pattern": "cancele respuesta|cancelen respuesta|cancele el servicio|cancele salida|cancele la respuesta",
+      "category": "traffic",
+      "priority": 180,
+      "audio": "cancel_response"
+    },
+    {
+      "category": "other",
+      "event": "shots_fired",
+      "audio": "shots_fired",
+      "priority": 20,
+      "pattern": "disparos?|detonaciones"
+    },
+    {
+      "category": "other",
+      "event": "poisoning",
+      "audio": "poisoning",
+      "priority": 20,
+      "pattern": "intoxicacion|intoxicad[oa]s?"
+    },
+    {
+      "category": "FIRE_TAC",
+      "event": "exterior",
+      "audio": "exterior",
+      "priority": 90,
+      "pattern": "ataque exterior",
+      "concepts": [
+        "(?:ataque|operaciones|ofensiva)",
+        "exterior(?:es)?|desde fuera|por fuera"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "category": "FIRE_TAC",
+      "event": "secondary_search",
+      "audio": "secondary_search",
+      "priority": 90,
+      "pattern": "busqueda secundaria (?:iniciada|en curso)",
+      "concepts": [
+        "(?:busqued[ao]s?|reconocimient[oa]s?|rastreo|registrando)",
+        "secundari[oa]s?",
+        "(?:inici(?:ad[oa]s?|amos|ando)|en curso|en progreso|comenz(?:amos|ando)|realizando|en marcha)"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "category": "other",
+      "event": "heavy_rescue",
+      "audio": "heavy_rescue",
+      "priority": 2,
+      "pattern": "rescate pesado"
+    },
+    {
+      "category": "other",
+      "event": "spill",
+      "audio": "spill",
+      "priority": 2,
+      "pattern": "derrame"
+    },
+    {
+      "category": "other",
+      "event": "electrical",
+      "audio": "electrical",
+      "priority": 20,
+      "pattern": "riesgo electrico|riesgos electricos"
+    },
+    {
+      "category": "dispatch",
+      "event": "acknowledge",
+      "audio": "acknowledge",
+      "priority": 160,
+      "pattern": "recibido|copiado",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "return_to_quarters",
+      "audio": "return_to_quarters",
+      "priority": 180,
+      "pattern": "regrese al cuartel|regrese a la estacion|regrese al parque|regresen a base|regrese a base|vuelva a la estacion",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "remain_available",
+      "audio": "remain_available",
+      "priority": 160,
+      "pattern": "permanezca disponible|mantenga disponibilidad",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "additional_resources",
+      "audio": "additional_resources",
+      "priority": 160,
+      "pattern": "refuerzos en camino|recursos en ruta",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "police_responding",
+      "audio": "police_responding",
+      "priority": 160,
+      "pattern": "policia en camino|policia en ruta",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "all_units_standby",
+      "audio": "all_units_standby",
+      "priority": 160,
+      "pattern": "todas las unidades en espera|todas las unidades esperen",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "channel_clear",
+      "audio": "channel_clear",
+      "priority": 160,
+      "pattern": "canal libre",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "radio_test",
+      "audio": "radio_test",
+      "priority": 160,
+      "pattern": "prueba de radio",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "category": "dispatch",
+      "event": "time_check",
+      "audio": "time_check",
+      "priority": 160,
+      "pattern": "comprobacion horaria|verificacion horaria",
+      "units": [
+        "METRO"
+      ]
+    },
+    {
+      "event": "code_three",
+      "pattern": "codigo (?:3|tres)",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "code_two",
+      "pattern": "codigo (?:2|dos)|respuesta sin emergencia",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "available_radio",
+      "pattern": "disponibles? por radio|libres? por radio",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "oxygen",
+      "pattern": "recarg[a-z]* oxigeno|repon[a-z]* oxigeno",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "cleaning",
+      "pattern": "limpi[a-z]* (?:la )?unidad|lav[a-z]* (?:el )?vehiculo",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "decontamination",
+      "pattern": "descontamin[a-z]*",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "relief",
+      "pattern": "relevo en curso|relevando al personal",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "positioned",
+      "pattern": "en posicion",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "go_ahead",
+      "pattern": "adelante|prosiga|prosigue",
+      "category": "general",
+      "priority": 65,
+      "generalOnly": true
+    },
+    {
+      "event": "weak_signal",
+      "pattern": "senal debil|se oye bajo",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "interference",
+      "pattern": "interferencia|estatica",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "confirm",
+      "pattern": "confirme|confirma",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "priority_traffic",
+      "pattern": "trafico prioritario|transmision prioritaria",
+      "category": "general",
+      "priority": 65
+    },
+    {
+      "event": "light_smoke",
+      "category": "FIRE_TAC",
+      "pattern": "humo (?:ligero|leve)",
+      "priority": 90,
+      "audio": "light_smoke",
+      "concepts": [
+        "humo",
+        "liger[oa]|leve|tenue|poco"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "heavy_smoke",
+      "category": "FIRE_TAC",
+      "pattern": "humo (?:denso|espeso)",
+      "priority": 90,
+      "audio": "heavy_smoke",
+      "concepts": [
+        "humo",
+        "dens[oa]|espes[oa]|abundante|mucho"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "first_floor",
+      "category": "FIRE_TAC",
+      "pattern": "fuego en (?:la )?primera planta|incendio en (?:el )?primer piso",
+      "priority": 90,
+      "audio": "first_floor",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "primer piso|primera planta|primer nivel|planta primera"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "second_floor",
+      "category": "FIRE_TAC",
+      "pattern": "fuego en (?:la )?segunda planta|incendio en (?:el )?segundo piso",
+      "priority": 90,
+      "audio": "second_floor",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "segundo piso|segunda planta|segundo nivel|planta segunda"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "attic",
+      "category": "FIRE_TAC",
+      "pattern": "fuego en (?:el )?atico|incendio en (?:el )?atico",
+      "priority": 90,
+      "audio": "attic",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "atico|desvan|buhardilla"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "basement",
+      "category": "FIRE_TAC",
+      "pattern": "fuego en (?:el )?sotano|incendio en (?:el )?sotano",
+      "priority": 90,
+      "audio": "basement",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "sotano|subsuelo|planta subterranea"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "line_deployed",
+      "category": "FIRE_TAC",
+      "pattern": "linea (?:desplegada|tendida|preparada)",
+      "priority": 90,
+      "audio": "line_deployed",
+      "concepts": [
+        "lineas?|mangueras?",
+        "desplegad[oa]s?|tendid[oa]s?|tendimos|desplegamos|preparad[oa]s?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "line_charged",
+      "category": "FIRE_TAC",
+      "pattern": "linea cargada",
+      "priority": 90,
+      "audio": "line_charged",
+      "concepts": [
+        "lineas?|mangueras?",
+        "cargad[oa]s?|cargamos|presurizad[oa]s?|presurizamos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "water_on_fire",
+      "category": "FIRE_TAC",
+      "pattern": "agua (?:sobre|al) (?:el )?fuego",
+      "priority": 90,
+      "audio": "water_on_fire",
+      "concepts": [
+        "agua",
+        "(?:sobre|al|contra el) (?:fuego|incendio)|(?:aplicando|aplicamos|lanzando) (?:el )?agua",
+        "(?:fuego|incendio)s?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "advancing",
+      "category": "FIRE_TAC",
+      "pattern": "avanz[a-z]* (?:la )?linea",
+      "priority": 90,
+      "audio": "advancing",
+      "concepts": [
+        "lineas?|mangueras?",
+        "avanz(?:ando|amos)|progresamos|progresando"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "withdrawing",
+      "category": "FIRE_TAC",
+      "pattern": "retrocediendo|retirando (?:la )?linea",
+      "priority": 90,
+      "audio": "withdrawing",
+      "concepts": [
+        "lineas?|mangueras?",
+        "retrocedemos|retrocediendo|retir(?:ando|amos)|repleg(?:ando|amos)"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "fire_located",
+      "category": "FIRE_TAC",
+      "pattern": "fuego localizado|localizamos (?:el )?incendio",
+      "priority": 90,
+      "audio": "fire_located",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "(?:localiz(?:ad[oa]s?|amos)|encontr(?:ad[oa]s?|amos)|hall(?:ad[oa]s?|amos)|ubic(?:ad[oa]s?|amos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "fire_decreasing",
+      "category": "FIRE_TAC",
+      "pattern": "fuego disminuyendo|fuego decreciente",
+      "priority": 90,
+      "audio": "fire_decreasing",
+      "concepts": [
+        "(?:fuego|incendio)s?",
+        "disminuy(?:endo|e)|decreciente|reduciendose|pierde intensidad|baja intensidad"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "hotspots",
+      "category": "FIRE_TAC",
+      "pattern": "puntos? calientes?|focos? secundarios?",
+      "priority": 90,
+      "audio": "hotspots",
+      "concepts": [
+        "puntos?|focos?",
+        "calientes?|secundarios?|de calor"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "vent_requested",
+      "category": "FIRE_TAC",
+      "pattern": "ventilacion solicitada|necesitamos ventilacion|solicit[a-z]* ventilacion|pedimos ventilacion|requerimos ventilacion",
+      "priority": 90,
+      "audio": "vent_requested",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "(?:solicit(?:amos|o|ando|ad[oa]s?)|pedimos|pido|requ(?:erimos|iero)|necesit(?:amos|o))"
+      ],
+      "span": 76,
+      "rejectRequest": false,
+      "excludeContext": "confirm[a-z]*|quede (?:completada|terminada|finalizada)|estado de (?:la )?ventilacion"
+    },
+    {
+      "event": "vent_ready",
+      "category": "FIRE_TAC",
+      "pattern": "ventilacion preparada|equipo de ventilacion en posicion",
+      "priority": 90,
+      "audio": "vent_ready",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "preparad[oa]s?|list[oa]s?|en posicion"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "vent_complete",
+      "category": "FIRE_TAC",
+      "pattern": "ventilacion (?:completa|completada|terminada)",
+      "priority": 90,
+      "audio": "vent_complete",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "vent_horizontal",
+      "category": "FIRE_TAC",
+      "pattern": "ventilacion horizontal",
+      "priority": 90,
+      "audio": "vent_horizontal",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "horizontal(?:es)?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "vent_vertical",
+      "category": "FIRE_TAC",
+      "pattern": "ventilacion vertical",
+      "priority": 90,
+      "audio": "vent_vertical",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "vertical(?:es)?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "vent_mechanical",
+      "category": "FIRE_TAC",
+      "pattern": "ventilacion mecanica",
+      "priority": 90,
+      "audio": "vent_mechanical",
+      "concepts": [
+        "ventilaci[o]n|ventilar",
+        "mecanic[oa]s?|forzad[oa]s?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "smoke_clearing",
+      "category": "FIRE_TAC",
+      "pattern": "humo disminuyendo|visibilidad mejorando",
+      "priority": 90,
+      "audio": "smoke_clearing",
+      "concepts": [
+        "humo|visibilidad",
+        "disminuy(?:endo|e)|mejor(?:ando|a)|despejandose|se disipa"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "pending_clearance",
+      "category": "FIRE_TAC",
+      "pattern": "esperando autorizacion",
+      "priority": 90,
+      "audio": "pending_clearance",
+      "concepts": [
+        "esper(?:ando|amos|a)|aguard(?:ando|amos|a)|pendientes?",
+        "autorizacion|permiso|visto bueno"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "primary_complete",
+      "category": "FIRE_TAC",
+      "pattern": "busqueda primaria (?:completa|completada|terminada)",
+      "priority": 90,
+      "audio": "primary_complete",
+      "concepts": [
+        "(?:busqued[ao]s?|reconocimient[oa]s?|rastreo|registrando)",
+        "primari[oa]s?",
+        "(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "secondary_complete",
+      "category": "FIRE_TAC",
+      "pattern": "busqueda secundaria (?:completa|completada|terminada)",
+      "priority": 90,
+      "audio": "secondary_complete",
+      "concepts": [
+        "(?:busqued[ao]s?|reconocimient[oa]s?|rastreo|registrando)",
+        "secundari[oa]s?",
+        "(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "victim_found",
+      "category": "FIRE_TAC",
+      "pattern": "victima localizada|encontramos (?:una )?victima",
+      "priority": 90,
+      "audio": "victim_found",
+      "concepts": [
+        "victimas?",
+        "(?:localiz(?:ad[oa]s?|amos)|encontr(?:ad[oa]s?|amos)|hall(?:ad[oa]s?|amos)|ubic(?:ad[oa]s?|amos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "victim_removed",
+      "category": "FIRE_TAC",
+      "pattern": "victima evacuada|rescate completado",
+      "priority": 90,
+      "audio": "victim_removed",
+      "concepts": [
+        "victimas?",
+        "evacuad[oa]s?|evacuamos|extraid[oa]s?|extraimos|retirad[oa]s?|retiramos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "personnel_out",
+      "category": "FIRE_TAC",
+      "pattern": "personal fuera de (?:la )?estructura",
+      "priority": 90,
+      "audio": "personnel_out",
+      "concepts": [
+        "personal|dotacion|equipo",
+        "fuera|en el exterior|salio|salimos",
+        "estructura|edificio|inmueble"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "hydrant",
+      "category": "FIRE_TAC",
+      "pattern": "hidrante localizado|localizamos (?:el )?hidrante",
+      "priority": 90,
+      "audio": "hydrant",
+      "concepts": [
+        "hidrantes?|boca de incendio",
+        "(?:localiz(?:ad[oa]s?|amos)|encontr(?:ad[oa]s?|amos)|hall(?:ad[oa]s?|amos)|ubic(?:ad[oa]s?|amos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "supply_line",
+      "category": "FIRE_TAC",
+      "pattern": "linea de alimentacion (?:preparada|lista)|conexion al hidrante completada",
+      "priority": 90,
+      "audio": "supply_line",
+      "concepts": [
+        "linea|manguera|conexion",
+        "alimentacion|abastecimiento|hidrante",
+        "preparad[oa]s?|list[oa]s?|conectad[oa]s?|(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "low_pressure",
+      "category": "FIRE_TAC",
+      "pattern": "baja presion|presion baja|problema de suministro",
+      "priority": 90,
+      "audio": "low_pressure",
+      "concepts": [
+        "presion",
+        "baja|insuficiente|escasa|cayo|perdida"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "supply_restored",
+      "category": "FIRE_TAC",
+      "pattern": "suministro restablecido|recuperamos (?:el )?suministro",
+      "priority": 90,
+      "audio": "supply_restored",
+      "concepts": [
+        "(?:abastecimiento|suministro)(?: de agua)?",
+        "restablecid[oa]|restablecimos|recuperad[oa]|recuperamos|restaurad[oa]|restauramos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "command_transferred",
+      "category": "FIRE_TAC",
+      "pattern": "mando transferido",
+      "priority": 90,
+      "audio": "command_transferred",
+      "concepts": [
+        "mando",
+        "transferid[oa]|transferimos|traspasad[oa]|traspasamos|cedid[oa]|cedimos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "sector_assigned",
+      "category": "FIRE_TAC",
+      "pattern": "sector asignado",
+      "priority": 90,
+      "audio": "sector_assigned",
+      "concepts": [
+        "sectores?|sector",
+        "asignad[oa]s?|asignamos|designad[oa]s?|designamos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "tactical_resources",
+      "category": "FIRE_TAC",
+      "pattern": "solicitamos recursos adicionales para (?:el )?incendio",
+      "priority": 90,
+      "audio": "tactical_resources",
+      "concepts": [
+        "(?:solicit(?:amos|o|ando|ad[oa]s?)|pedimos|pido|requ(?:erimos|iero)|necesit(?:amos|o))",
+        "recursos|medios|refuerzos",
+        "adicionales|suplementarios|mas"
+      ],
+      "span": 76,
+      "rejectRequest": false
+    },
+    {
+      "event": "tactical_relief",
+      "category": "FIRE_TAC",
+      "pattern": "solicitamos relevo|pedimos relevo",
+      "priority": 90,
+      "audio": "tactical_relief",
+      "concepts": [
+        "(?:solicit(?:amos|o|ando|ad[oa]s?)|pedimos|pido|requ(?:erimos|iero)|necesit(?:amos|o))",
+        "relevo|reemplazo|sustitucion"
+      ],
+      "span": 76,
+      "rejectRequest": false
+    },
+    {
+      "event": "operations_suspended",
+      "category": "FIRE_TAC",
+      "pattern": "operaciones suspendidas",
+      "priority": 90,
+      "audio": "operations_suspended",
+      "concepts": [
+        "operaciones|maniobras",
+        "suspendid[oa]s?|suspendimos|detenid[oa]s?|detuvimos|interrumpid[oa]s?|interrumpimos"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "operations_resumed",
+      "category": "FIRE_TAC",
+      "pattern": "operaciones reanudadas",
+      "priority": 90,
+      "audio": "operations_resumed",
+      "concepts": [
+        "operaciones|maniobras",
+        "reanud(?:ad[oa]s?|amos)|retom(?:ad[oa]s?|amos)|reinici(?:ad[oa]s?|amos)"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "par_complete",
+      "category": "FIRE_TAC",
+      "pattern": "recuento (?:de personal )?completado|par completado|todo el personal contabilizado",
+      "priority": 90,
+      "audio": "par_complete",
+      "concepts": [
+        "recuento|conteo|control de personal|par",
+        "(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))|contabilizad[oa]s?"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "incident_stable",
+      "category": "FIRE_TAC",
+      "pattern": "incidente estabilizado",
+      "priority": 90,
+      "audio": "incident_stable",
+      "concepts": [
+        "incidente|situacion",
+        "estabiliz(?:ad[oa]s?|amos)|estable"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "operations_complete",
+      "category": "FIRE_TAC",
+      "pattern": "operaciones completadas",
+      "priority": 90,
+      "audio": "operations_complete",
+      "concepts": [
+        "operaciones|maniobras",
+        "(?:complet(?:ad[oa]s?|[oa]s?|amos)|termin(?:ad[oa]s?|amos)|finaliz(?:ad[oa]s?|amos)|conclu(?:id[oa]s?|imos))"
+      ],
+      "span": 76,
+      "rejectRequest": true
+    },
+    {
+      "event": "do_you_copy",
+      "pattern": "radio comprobacion|copias|recibes|escuchas",
+      "category": "general",
+      "priority": 70,
+      "generalOnly": true
+    },
+    {
+      "event": "copy_tactical",
+      "pattern": "copiado|recibido|enterado|copiamos|recibimos|entendid[oa]s?|afirmativo|enterad[oa]s?|recibid[oa]s?|copiad[oa]s?",
+      "category": "FIRE_TAC",
+      "priority": 95,
+      "tacticalOnly": true,
+      "rejectRequest": false
+    },
+    {
+      "event": "request_tactical_support",
+      "pattern": "necesitamos apoyo|solicitamos refuerzos|pedimos apoyo",
+      "category": "FIRE_TAC",
+      "priority": 95,
+      "concepts": [
+        "(?:solicit(?:amos|o|ando|ad[oa]s?)|pedimos|pido|requ(?:erimos|iero)|necesit(?:amos|o))",
+        "apoyo|refuerzos|asistencia"
+      ],
+      "span": 76,
+      "rejectRequest": false,
+      "tacticalOnly": true,
+      "requires": "request",
+      "excludeContext": "medic[oa]s?|policial|aere[oa]s?|ambulancias?|ventilacion"
+    },
+    {
+      "event": "do_you_copy_tactical",
+      "category": "FIRE_TAC",
+      "priority": 95,
+      "pattern": "radio comprobacion|copias|recibes|escuchas",
+      "tacticalOnly": true
+    },
+    {
+      "event": "go_ahead_tactical",
+      "category": "FIRE_TAC",
+      "priority": 95,
+      "pattern": "adelante|prosiga|prosigue|continua|continue",
+      "tacticalOnly": true,
+      "excludeContext": "avanz[a-z]*|operaciones|ventil[a-z]*|busqueda|despliegue|continua (?:el|la) (?!transmision|comunicacion)|(?:continua|continue) (?:respondiendo|respuesta|al incidente|con la respuesta|la marcha)"
+    },
+    {
+      "event": "standby_tactical",
+      "category": "FIRE_TAC",
+      "priority": 95,
+      "pattern": "espera|espere|esperen|en espera|aguarda|aguarde|aguarden|quede pendiente|pendiente",
+      "tacticalOnly": true,
+      "excludeContext": "autorizacion|permiso|visto bueno|pendiente de|espera de|zona de espera"
+    },
+    {
+      "event": "aerial_deploying",
+      "category": "FIRE_TAC",
+      "priority": 95,
+      "pattern": "desplegando (?:la )?(?:escala|escalera)(?: aerea)?|extendiendo (?:la )?(?:escala|escalera)(?: aerea)?",
+      "tacticalOnly": true,
+      "rejectRequest": true,
+      "concepts": [
+        "escalas?|escaleras?",
+        "despleg(?:ando|amos)|extendi(?:endo|mos)|en despliegue|en extension"
+      ]
+    }
+  ],
+  "threshold": 70,
+  "uncertain": "quizas|posible|parece|podria|cuando|estara|puede|debe|deberia|estaria|maybe|possibly|could|would|if|ayer|yesterday|necesitaba|antes|anteriormente|ojala|simulacro|si|manana|tomorrow|pueden|podrian|ultimo turno|anoche|earlier|esta disponible para manana",
+  "order": "responde al|acude a|debes|vaya a|dirijase|respond to|go to|necesito que|quiero que|confirmen si|informe si|dime si|se sabe si|ordeno|ordenamos|confirmar si|confirme si esta en|necesito saber|pregunto|pregunta|should|please respond|would you|avisen si",
+  "commands": [
+    "r",
+    "radio",
+    "d",
+    "dep",
+    "department",
+    "f",
+    "freq",
+    "fr",
+    "ic",
+    "chat",
+    "say",
+    "s",
+    "low",
+    "l",
+    "shout",
+    "gr",
+    "me"
+  ],
+  "ignoreCommands": [
+    "login",
+    "register",
+    "password",
+    "changepass",
+    "pin",
+    "pm",
+    "msg",
+    "w",
+    "b",
+    "ooc",
+    "admin",
+    "report"
+  ],
+  "conflicts": [
+    [
+      "available",
+      "unavailable",
+      "out_of_service"
+    ],
+    [
+      "in_service",
+      "out_of_service"
+    ],
+    [
+      "secure",
+      "unsafe"
+    ],
+    [
+      "transporting",
+      "refusal",
+      "no_transport"
+    ],
+    [
+      "responding",
+      "cancelled"
+    ],
+    [
+      "affirmative",
+      "negative"
+    ],
+    [
+      "fire_extinguished",
+      "working_fire"
+    ],
+    [
+      "deceased",
+      "cpr"
+    ],
+    [
+      "interior",
+      "defensive"
+    ],
+    [
+      "hold_radio_traffic",
+      "resume_radio_traffic"
+    ],
+    [
+      "negative",
+      "gunshot_wound"
+    ],
+    [
+      "negative",
+      "available"
+    ],
+    [
+      "nothing_showing",
+      "smoke_showing"
+    ],
+    [
+      "nothing_showing",
+      "fire_showing"
+    ],
+    [
+      "responding",
+      "on_scene"
+    ],
+    [
+      "responding",
+      "out_of_service"
+    ],
+    [
+      "responding",
+      "maintenance"
+    ],
+    [
+      "available",
+      "maintenance"
+    ],
+    [
+      "on_scene",
+      "in_quarters"
+    ],
+    [
+      "vent_horizontal",
+      "vent_vertical",
+      "vent_mechanical"
+    ],
+    [
+      "operations_suspended",
+      "operations_resumed",
+      "operations_complete"
+    ],
+    [
+      "command_established",
+      "command_terminated"
+    ],
+    [
+      "light_smoke",
+      "heavy_smoke"
+    ]
+  ],
+  "aliases": {
+    "en el sitio": "en sitio",
+    "en la ruta": "en ruta",
+    "en el camino": "en camino",
+    "en el punto": "en escena",
+    "de vuelta a": "regresando a",
+    "de regreso a": "regresando a",
+    "en estos momentos": "",
+    "ahora mismo": "",
+    "en este momento": "",
+    "actualmente": "",
+    "ya estamos": "",
+    "we are": "",
+    "we re": "",
+    "confirmamos": "",
+    "ahora": "",
+    "todavia": "",
+    "al momento": "",
+    "esta unidad": "",
+    "de inmediato": "",
+    "por favor": "",
+    "actualmente estamos": "",
+    "nos encontramos": "",
+    "estamos": "",
+    "esta": "",
+    "ya": "",
+    "se encuentra": "",
+    "queda": "",
+    "por el momento": "",
+    "se encuentran": "",
+    "it is": "",
+    "is": "",
+    "are": "",
+    "the": "",
+    "g s w": "gsw",
+    "c p r": "cpr",
+    "r c p": "rcp",
+    "p c r": "pcr",
+    "m c i": "mci",
+    "a l s": "als",
+    "b l s": "bls",
+    "u s r": "us r",
+    "o o s": "oos",
+    "l s p d": "lspd",
+    "s w": "sw",
+    "r a": "ra",
+    "en este instante": "",
+    "please": "",
+    "por ahora": "",
+    "en estos instantes": "",
+    "al punto de la llamada": "al incidente",
+    "se ha": "",
+    "ha sido": "",
+    "del todo": "",
+    "totalmente": "",
+    "declaramos": "",
+    "tenemos": "",
+    "todos los": "",
+    "se reporta": "",
+    "despues de": "",
+    "con presencia de": "",
+    "declarado el": "declarado ",
+    "me copias": "radio comprobacion",
+    "me recibes": "radio comprobacion",
+    "me escuchas": "radio comprobacion"
+  },
+  "explicit": "solicit[a-z]*|necesit[a-z]*|requier[a-z]*|requer[a-z]*|pid[a-z]*|pedir|pedimos|envi[a-z]*|mand[a-z]*|precis[a-z]*|dispatch an?|despacha|despachen",
+  "metroBlocked": [
+    "available",
+    "unavailable",
+    "responding",
+    "on_scene",
+    "fire_report"
+  ],
+  "suppress": {
+    "maintenance": [
+      "out_of_service"
+    ],
+    "request_als": [
+      "request_rescue"
+    ],
+    "request_bls": [
+      "request_rescue"
+    ],
+    "fire_under_control": [
+      "fire_report",
+      "working_fire"
+    ],
+    "fire_extinguished": [
+      "fire_report",
+      "fire_under_control",
+      "fire_decreasing",
+      "knockdown",
+      "working_fire"
+    ],
+    "working_fire": [
+      "fire_report",
+      "affirmative"
+    ],
+    "extension": [
+      "fire_report"
+    ],
+    "knockdown": [
+      "fire_report",
+      "fire_decreasing"
+    ],
+    "returning": [
+      "in_quarters"
+    ],
+    "transporting": [
+      "at_hospital",
+      "responding",
+      "in_quarters"
+    ],
+    "request_water": [
+      "water_supply",
+      "request_tactical_support"
+    ],
+    "no_patient": [
+      "patient_contact"
+    ],
+    "fire_showing": [
+      "fire_report"
+    ],
+    "interior": [
+      "fire_report"
+    ],
+    "command_established": [
+      "affirmative"
+    ],
+    "primary_clear": [
+      "primary_search",
+      "primary_complete",
+      "victim_found"
+    ],
+    "secondary_clear": [
+      "secondary_search",
+      "secondary_complete",
+      "victim_found"
+    ],
+    "return_to_quarters": [
+      "returning",
+      "in_quarters"
+    ],
+    "request_tow": [
+      "request_truck"
+    ],
+    "request_heavy": [
+      "request_rescue",
+      "heavy_rescue"
+    ],
+    "additional_information": [
+      "request_resources"
+    ],
+    "request_hazmat": [
+      "hazmat"
+    ],
+    "refusal": [
+      "transporting"
+    ],
+    "refueling": [
+      "restocking"
+    ],
+    "gunshot_wound": [
+      "shots_fired"
+    ],
+    "fuel_spill": [
+      "spill"
+    ],
+    "hospital_clear": [
+      "available",
+      "at_hospital"
+    ],
+    "no_transport": [
+      "transporting"
+    ],
+    "additional_resources": [
+      "request_resources",
+      "responding"
+    ],
+    "police_responding": [
+      "responding",
+      "request_police"
+    ],
+    "request_second": [
+      "request_resources"
+    ],
+    "code_three": [
+      "responding"
+    ],
+    "code_two": [
+      "responding"
+    ],
+    "available_radio": [
+      "available"
+    ],
+    "at_hospital": [
+      "on_scene"
+    ],
+    "vent_requested": [
+      "tactical_resources",
+      "ventilation",
+      "vent_complete",
+      "vent_ready",
+      "vent_horizontal",
+      "vent_vertical",
+      "vent_mechanical",
+      "request_tactical_support"
+    ],
+    "vent_ready": [
+      "positioned",
+      "ventilation",
+      "vent_horizontal",
+      "vent_vertical",
+      "vent_mechanical"
+    ],
+    "primary_complete": [
+      "primary_search"
+    ],
+    "secondary_complete": [
+      "secondary_search"
+    ],
+    "vent_complete": [
+      "ventilation",
+      "vent_ready",
+      "vent_horizontal",
+      "vent_vertical",
+      "vent_mechanical"
+    ],
+    "vent_horizontal": [
+      "ventilation"
+    ],
+    "vent_vertical": [
+      "ventilation"
+    ],
+    "vent_mechanical": [
+      "ventilation"
+    ],
+    "tactical_resources": [
+      "request_tactical_support"
+    ],
+    "tactical_relief": [
+      "request_tactical_support"
+    ],
+    "supply_restored": [
+      "water_supply"
+    ],
+    "supply_line": [
+      "line_deployed",
+      "hydrant"
+    ],
+    "defensive": [
+      "exterior"
+    ],
+    "heavy_smoke": [
+      "smoke_showing"
+    ],
+    "light_smoke": [
+      "smoke_showing"
+    ],
+    "pending_clearance": [
+      "standby_tactical"
+    ]
+  },
+  "preNegation": "no evidence of|se descarta|descartamos|no hay indicios de|sin indicios de",
+  "unitAliases": {
+    "r a": "ra",
+    "b c": "bc",
+    "t f": "tf",
+    "l f": "lf",
+    "f r": "fr"
+  },
+  "tacticalSlots": [
+    5,
+    6,
+    7
+  ],
+  "addressOrder": "recipient_first"
+}

@@ -1,0 +1,4 @@
+#pragma once
+#define CAD_VERSION_STRING "1.0.5.7"
+#define CAD_VERSION_NUMBERS 1,0,5,7
+#define CAD_VERSION_LABEL "V" CAD_VERSION_STRING

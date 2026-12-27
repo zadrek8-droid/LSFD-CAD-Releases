@@ -1,0 +1,686 @@
+[
+  {
+    "title": "Familiarización",
+    "intro": "Identifica las dos caras del Firetruck y distingue un manómetro de un mando.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "intake",
+        "task": "Selecciona el manómetro enfocado para comprobar la lectura.",
+        "result": "La entrada y la descarga son puntos de medida distintos.",
+        "checks": [
+          {
+            "field": "intake",
+            "op": ">",
+            "value": 0
+          }
+        ],
+        "value": null
+      },
+      {
+        "key": "engage",
+        "task": "Localiza el acople al otro lado.",
+        "result": "La práctica muestra la otra cara sin mover el vehículo.",
+        "checks": [],
+        "value": null
+      }
+    ]
+  },
+  {
+    "title": "Circuito de la bomba",
+    "intro": "Sigue en el esquema el agua que va del depósito a la bomba y al colector.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "pressure",
+        "task": "Comprueba el manómetro de descarga enfocado.",
+        "result": "Hay presión con las descargas cerradas y el caudal total sigue en cero.",
+        "checks": [
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 2
+          },
+          {
+            "field": "flow",
+            "op": "<",
+            "value": 0.05
+          }
+        ],
+        "value": null
+      }
+    ]
+  },
+  {
+    "title": "Acople y accionamiento",
+    "intro": "El acople habilita la bomba. La consigna regula su régimen.",
+    "diagram": "regulación",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "engage",
+        "task": "Desacopla la bomba y espera la caída de RPM.",
+        "result": "Las RPM caen al dejar de accionar la bomba.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": "<",
+            "value": 50
+          }
+        ],
+        "value": 0
+      }
+    ]
+  },
+  {
+    "title": "Alimentación desde el depósito",
+    "intro": "Tank to Pump comunica el depósito y la entrada.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "tank",
+        "task": "Cierra Tank to Pump.",
+        "result": "El depósito deja de aportar agua. En este ejercicio cae la presión al quedar sin otra fuente.",
+        "checks": [
+          {
+            "field": "pressure",
+            "op": "<",
+            "value": 1.5
+          }
+        ],
+        "value": 0
+      }
+    ]
+  },
+  {
+    "title": "Gobernador y RPM",
+    "intro": "El modo presión usa la lectura de descarga para corregir las RPM.",
+    "diagram": "regulación",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "governor",
+        "task": "Conmuta al modo presión.",
+        "result": "El controlador utiliza target como referencia de presión.",
+        "checks": [],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      }
+    ]
+  },
+  {
+    "title": "Presión de entrada y descarga",
+    "intro": "Los dos manómetros describen lugares diferentes del circuito.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "intake",
+        "task": "Pulsa el manómetro de entrada enfocado.",
+        "result": "La entrada recibe agua del depósito virtual.",
+        "checks": [
+          {
+            "field": "intake",
+            "op": ">",
+            "value": 0
+          }
+        ],
+        "value": null
+      },
+      {
+        "key": "pressure",
+        "task": "Pulsa el manómetro de descarga enfocado.",
+        "result": "La bomba eleva la presión a la salida.",
+        "checks": [
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": null
+      }
+    ]
+  },
+  {
+    "title": "Válvulas y caudal",
+    "intro": "Una descarga abierta permite que la presión produzca movimiento de agua.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "out93",
+        "task": "Arrastra Crosslay 1 hasta superar media apertura.",
+        "result": "La apertura permite flujo. El caudal y el consumo se calculan con la presión disponible.",
+        "checks": [
+          {
+            "field": "flow",
+            "op": ">",
+            "value": 0.2
+          }
+        ],
+        "value": 0.5
+      }
+    ]
+  },
+  {
+    "title": "Alimentación externa virtual",
+    "intro": "Las tomas de CAD modelan un aporte externo simplificado.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "capMainR",
+        "task": "Retira el tapón principal derecho.",
+        "result": "La toma externa virtual aumenta la presión de entrada, incluso con la bomba desacoplada.",
+        "checks": [
+          {
+            "field": "intake",
+            "op": ">",
+            "value": 10
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "tank",
+        "task": "Cierra la alimentación del depósito.",
+        "result": "La toma virtual mantiene la presión de entrada con el depósito aislado.",
+        "checks": [
+          {
+            "field": "intake",
+            "op": ">",
+            "value": 10
+          }
+        ],
+        "value": 0
+      }
+    ]
+  },
+  {
+    "title": "Llenado y recirculación",
+    "intro": "El retorno comunica la descarga con el tanque. Para llenar, primero hace falta espacio.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "out93",
+        "task": "Arrastra Crosslay 1 hasta superar media apertura.",
+        "result": "La apertura permite flujo. El caudal y el consumo se calculan con la presión disponible.",
+        "checks": [
+          {
+            "field": "flow",
+            "op": ">",
+            "value": 0.2
+          }
+        ],
+        "value": 0.5
+      },
+      {
+        "key": "water",
+        "task": "Espera a que el nivel baje y selecciona Water Level.",
+        "result": "La descarga ha consumido parte del agua interna.",
+        "checks": [
+          {
+            "field": "water",
+            "op": "<",
+            "value": 0,
+            "initial": true
+          }
+        ],
+        "value": null
+      },
+      {
+        "key": "capMainR",
+        "task": "Retira el tapón principal derecho.",
+        "result": "La toma externa virtual aumenta la presión de entrada, incluso con la bomba desacoplada.",
+        "checks": [
+          {
+            "field": "intake",
+            "op": ">",
+            "value": 10
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "fill",
+        "task": "Abre Tank Fill.",
+        "result": "El retorno recircula y el aporte externo sobrante llena el depósito.",
+        "checks": [
+          {
+            "field": "recirculation",
+            "op": ">",
+            "value": 0.05
+          },
+          {
+            "field": "external",
+            "op": ">",
+            "value": 0
+          }
+        ],
+        "value": 0.5
+      }
+    ]
+  },
+  {
+    "title": "Sistema de espuma",
+    "intro": "El juego dosifica concentrado en los Crosslay designados.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "out93",
+        "task": "Arrastra Crosslay 1 hasta superar media apertura.",
+        "result": "La apertura permite flujo. El caudal y el consumo se calculan con la presión disponible.",
+        "checks": [
+          {
+            "field": "flow",
+            "op": ">",
+            "value": 0.2
+          }
+        ],
+        "value": 0.5
+      },
+      {
+        "key": "foam",
+        "task": "Observa Foam Level y selecciona el indicador.",
+        "result": "El concentrado baja al circular por una descarga compatible.",
+        "checks": [
+          {
+            "field": "foam",
+            "op": "<",
+            "value": 0,
+            "initial": true
+          },
+          {
+            "field": "flow",
+            "op": ">",
+            "value": 0.2
+          }
+        ],
+        "value": null
+      }
+    ]
+  },
+  {
+    "title": "Refrigeración y alarmas",
+    "intro": "La temperatura depende de la demanda, el retorno y la refrigeración virtual.",
+    "diagram": "regulación",
+    "steps": [
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "cooler146",
+        "task": "Abre un mando Engine Cooler.",
+        "result": "La apertura confirmada contribuye al factor de refrigeración. El modelo no identifica la función individual física de la perilla.",
+        "checks": [
+          {
+            "field": "temperature",
+            "op": ">",
+            "value": 19
+          }
+        ],
+        "value": 0.5
+      },
+      {
+        "key": "alarmMute",
+        "task": "Conmuta el silenciador.",
+        "result": "El estado de silenciamiento cambia. La alarma de temperatura y su medición siguen existiendo.",
+        "checks": [],
+        "value": 1
+      }
+    ]
+  },
+  {
+    "title": "Electricidad y aire",
+    "intro": "La alimentación eléctrica y las válvulas neumáticas operan en circuitos distintos.",
+    "diagram": "servicios",
+    "steps": [
+      {
+        "key": "shoreline",
+        "task": "Conecta la línea eléctrica virtual.",
+        "result": "La tensión refleja la carga externa.",
+        "checks": [
+          {
+            "field": "voltage",
+            "op": ">",
+            "value": 12.7
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "airOutlet",
+        "task": "Abre la salida de aire.",
+        "result": "MFC actualiza la salida y la presión neumática, sin crear caudal de agua.",
+        "checks": [
+          {
+            "field": "air",
+            "op": ">",
+            "value": 1
+          }
+        ],
+        "value": 1
+      }
+    ]
+  },
+  {
+    "title": "Ejercicio integral",
+    "intro": "Establece alimentación, acciona la bomba, descarga y detén el accionamiento.",
+    "diagram": "agua",
+    "steps": [
+      {
+        "key": "capMainR",
+        "task": "Retira el tapón principal derecho.",
+        "result": "La toma externa virtual aumenta la presión de entrada, incluso con la bomba desacoplada.",
+        "checks": [
+          {
+            "field": "intake",
+            "op": ">",
+            "value": 10
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "engage",
+        "task": "Activa el acople en el panel derecho.",
+        "result": "El motor transmite movimiento a la bomba y el ralentí aparece en MFC.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 300
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "preset",
+        "task": "Pulsa PRESET en el gobernador.",
+        "result": "La consigna eleva las RPM. La bomba con agua genera presión aunque las salidas estén cerradas.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": ">",
+            "value": 850
+          },
+          {
+            "field": "pressure",
+            "op": ">",
+            "value": 5
+          }
+        ],
+        "value": 1
+      },
+      {
+        "key": "out93",
+        "task": "Arrastra Crosslay 1 hasta superar media apertura.",
+        "result": "La apertura permite flujo. El caudal y el consumo se calculan con la presión disponible.",
+        "checks": [
+          {
+            "field": "flow",
+            "op": ">",
+            "value": 0.2
+          }
+        ],
+        "value": 0.5
+      },
+      {
+        "key": "out93",
+        "task": "Cierra el Crosslay.",
+        "result": "La descarga se detiene después de cerrar su válvula.",
+        "checks": [
+          {
+            "field": "flow",
+            "op": "<",
+            "value": 0.05
+          }
+        ],
+        "value": 0
+      },
+      {
+        "key": "engage",
+        "task": "Desacopla y verifica el descenso de RPM.",
+        "result": "La bomba vuelve a reposo y el ejercicio queda validado.",
+        "checks": [
+          {
+            "field": "rpm",
+            "op": "<",
+            "value": 50
+          }
+        ],
+        "value": 0
+      }
+    ]
+  }
+]

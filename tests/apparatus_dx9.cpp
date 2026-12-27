@@ -1,0 +1,318 @@
+#include "../client/main.cpp"
+#include <cassert>
+
+static unsigned gameKeys, gameChars;
+static LRESULT CALLBACK gameInput(HWND h, UINT m, WPARAM w, LPARAM l) {
+  gameKeys += m == WM_KEYDOWN || m == WM_KEYUP;
+  gameChars += m == WM_CHAR;
+  return DefWindowProcW(h,m,w,l);
+}
+
+static BOOL __cdecl gameChar(unsigned) {
+  ++gameChars;
+  return FALSE;
+}
+
+static void checkCadKeyboard(HWND host) {
+  window = host;
+  qa = true;
+  sampInputProc = gameInput;
+  sampCharInput = gameChar;
+  prevProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(host,GWLP_WNDPROC,LONG_PTR(gameInput)));
+  assert(prevProc);
+  assert(ImGui_ImplWin32_Init(host));
+  cadQueueHook = SetWindowsHookExW(WH_GETMESSAGE,captureQueue,nullptr,GetCurrentThreadId());
+  assert(cadQueueHook);
+
+  auto &io = I::GetIO();
+  io.DisplaySize = {1600,900};
+  io.ConfigInputTrickleEventQueue = false;
+  io.Fonts->Build();
+  auto pump = [] {
+    MSG event;
+    while (PeekMessageW(&event,nullptr,0,0,PM_REMOVE)) {
+      TranslateMessage(&event);
+      DispatchMessageW(&event);
+    }
+  };
+  auto key = [&](WPARAM vk) {
+    const LPARAM scan = MapVirtualKeyW(UINT(vk),MAPVK_VK_TO_VSC) << 16;
+    PostMessageW(host,WM_KEYDOWN,vk,scan | 1);
+    PostMessageW(host,WM_KEYUP,vk,scan | 0xc0000001);
+    pump();
+  };
+
+  key('T');
+  assert(gameKeys==2 && gameChars==1);
+  testModifiers = 1;
+  proc(host,WM_KEYDOWN,'O',1);
+  updateCAD();
+  proc(host,WM_KEYUP,'O',1);
+  assert(opened && cadKeyboard && !io.WantCaptureKeyboard);
+  key('T');
+  key('7');
+  key(VK_SPACE);
+  assert(gameKeys==2 && gameChars==1);
+  captureSampInput(host,WM_CHAR,'t',0);
+  assert(captureSampChar('T'));
+  assert(gameChars==1);
+  I::NewFrame();
+  assert(io.InputQueueCharacters.Size==5);
+  assert(io.InputQueueCharacters[0]=='t' && io.InputQueueCharacters[1]=='7' &&
+         io.InputQueueCharacters[2]==' ' && io.InputQueueCharacters[3]=='t' &&
+         io.InputQueueCharacters[4]=='T');
+  I::EndFrame();
+
+  for (const auto vk : {'W','A','S','D','F','G'})
+    key(vk);
+  key(VK_BACK);
+  key(VK_DELETE);
+  key(VK_RETURN);
+  key(VK_LEFT);
+  assert(gameKeys==2 && gameChars==1);
+  captureSampInput(host,WM_KEYDOWN,'O',1);
+  updateCAD();
+  proc(host,WM_KEYUP,'O',1);
+  assert(!opened && !cadKeyboard);
+  assert(!captureSampChar('t') && gameChars==2);
+  releaseKeys['T'] = true;
+  captureSampInput(host,WM_KEYDOWN,'T',1L << 30);
+  captureSampInput(host,WM_KEYUP,'T',1L << 31);
+  assert(gameKeys==2 && !releaseKeys['T']);
+  key('T');
+  assert(gameKeys==4 && gameChars==3);
+
+  proc(host,WM_KEYDOWN,'O',1);
+  updateCAD();
+  assert(opened && cadKeyboard);
+  proc(host,WM_KILLFOCUS,0,0);
+  assert(!opened && !cadKeyboard);
+  UnhookWindowsHookEx(cadQueueHook);
+  cadQueueHook = nullptr;
+  SetWindowLongPtrW(host,GWLP_WNDPROC,LONG_PTR(prevProc));
+  ImGui_ImplWin32_Shutdown();
+  qa = false;
+  testModifiers = 0;
+  window = nullptr;
+}
+
+// Runs against an extracted Mod Loader resource directory without loading game
+// code. The DX9 device and both ImGui draw lists use the production path.
+int main(int argc, char **argv) {
+  assert(argc == 3 || argc == 4);
+  root = std::string(argv[1]) + "/";
+  const auto output = std::filesystem::path(argv[2]);
+  std::filesystem::create_directories(output);
+  const HWND host = CreateWindowA("STATIC", "LSFD apparatus offline",
+      WS_POPUP, 0, 0, 1600, 900, nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
+  assert(host);
+  auto *dx = Direct3DCreate9(D3D_SDK_VERSION);
+  assert(dx);
+  D3DPRESENT_PARAMETERS pp{};
+  pp.Windowed = TRUE;
+  pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+  pp.hDeviceWindow = host;
+  pp.BackBufferWidth = 1600;
+  pp.BackBufferHeight = 900;
+  pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+  assert(SUCCEEDED(dx->CreateDevice(0, D3DDEVTYPE_HAL, host,
+      D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &device)));
+
+  I::CreateContext();
+  I::GetIO().IniFilename = nullptr;
+  assert(ImGui_ImplDX9_Init(device));
+  const auto fonts = root + "Resources/Apparatus/Fonts/";
+  apparatusCad::panelMedium = I::GetIO().Fonts->AddFontFromFileTTF(
+      (fonts + "Inter-Medium.ttf").c_str(), 28.f);
+  apparatusCad::panelSemiBold = I::GetIO().Fonts->AddFontFromFileTTF(
+      (fonts + "Inter-SemiBold.ttf").c_str(), 30.f);
+  apparatusCad::panelReadout = I::GetIO().Fonts->AddFontFromFileTTF(
+      (fonts + "Inter-SemiBold.ttf").c_str(), 100.f);
+  checkCadKeyboard(host);
+  assert(apparatusCad::loadPanels());
+
+  using namespace apparatusCad;
+  mdt::Matrix vehicle{{0,1,0},0,{-1,0,0},0,{0,0,1},0,{12,18,3},0};
+  Instance apparatus;
+  apparatus.world = vehicle;
+  apparatus.stationary = true;
+  apparatus.seen = GetTickCount64();
+  alignas(void *) BYTE ped[0x544]{};
+  mdt::Matrix position{};
+  mdt::at<mdt::Matrix *>(ped, 0x14) = &position;
+  mdt::at<float>(ped, 0x540) = 100;
+  position.position = vehicle.transform({-1.7f, -.14f, 0});
+  assert(panelSide(apparatus, ped) == 0);
+  position.position = vehicle.transform({1.7f, -.14f, 0});
+  assert(panelSide(apparatus, ped) == 1);
+  position.position = vehicle.transform({1.7f, 2.5f, 0});
+  assert(panelSide(apparatus, ped) == -1);
+  position.position = vehicle.transform({0, 0, 0});
+  assert(panelSide(apparatus, ped) == -1);
+  apparatus.stationary = false;
+  position.position = vehicle.transform({1.7f, -.14f, 0});
+  assert(panelSide(apparatus, ped) == -1);
+
+  apparatus.state = {{"controls", {{"engage",1},{"throttle",.6},{"target",.32},
+      {"tank",1},{"inlet",.42},{"out30",.62},{"out83",.35}}},
+      {"pressure",120},{"intake",17},{"rpm",1680},{"temperature",42},
+      {"flow",5},{"foam",38},{"water",1470},{"capacity",1800}};
+  J trace = J::array();
+  if (argc==4) {
+    std::ifstream file(argv[3]);
+    trace=J::parse(file);
+    assert(trace.is_array() && trace.size()>1);
+    apparatus.state = trace.back();
+  }
+  assert(loadPumpGuide());
+  assert(pumpManual.at("cards").size()==panels[0].layers.size()+panels[1].layers.size());
+  const auto *master=cardBy("pressure",true);
+  assert(master && guideLocation(*master).second);
+  assert(pumpSearchFold("Presión")=="presion");
+  for (int view = 0; view < 36; ++view) {
+    I::GetIO().DisplaySize = {1600,900};
+    I::GetIO().DeltaTime = 1.f/60;
+    ImGui_ImplDX9_NewFrame();
+    lastFit = 0;
+    practice = false;
+    guideOpen = guideSearch = false;
+    guideFade = 0;
+    viewSide = -1;
+    apparatusHighlight = view>=3 && view<5;
+    panelBackground = view>=3;
+    panelMode = view>=3;
+    panelLighting = view==4 ? 1 : 0;
+    const int index = view==1 || view==4 || view==14 || view==19 || view==35 ? 1 : 0;
+    const auto &panel = panels[index];
+    resetView(view>=3 && view<5?3.4f:1.f);
+    const float fit = pumpPanel::fit(1600,900,panel.width,panel.height);
+    if (view>=3 && view<5) {
+      const auto target = std::find_if(panel.layers.begin(),panel.layers.end(),
+          [&](const PanelLayer &part){return part.key==(index==0?"out93":"cooler150");});
+      assert(target!=panel.layers.end());
+      focusPart(panel,*target,fit,3.4f);
+    }
+    if (view>=13 && view<=14) {
+      const auto target = std::find_if(panel.layers.begin(),panel.layers.end(),
+          [](const PanelLayer &part) {
+            return part.interactive() && part.frames.size() > 1 &&
+                   (part.frames.front().originalInk || !part.frames.front().legendFaces.empty()) &&
+                   (part.frames.back().originalInk || !part.frames.back().legendFaces.empty());
+          });
+      assert(target!=panel.layers.end());
+      focusPart(panel,*target,fit,4.8f);
+    }
+    if (view>=23 && view<=33) {
+      apparatus.state["psi30"] = 50*(view-23);
+      closingVisual.clear();
+    }
+    if (view>=15 && view<=33) {
+      const S key = view==15 || view>=23 ? "psi30" : view==19 ? "cooler150" :
+                    view==22 ? "primer" : view>=20 ? "out111" : "out93";
+      const auto target = std::find_if(panel.layers.begin(),panel.layers.end(),
+          [&](const PanelLayer &part){return part.key==key;});
+      assert(target!=panel.layers.end());
+      focusPart(panel,*target,fit,view==17 ? 2.2f : 4.8f);
+      if (view==18 || view==19 || view==21)
+        closingVisual[target->name] = .77f;
+      if (view==18)
+        panelFade = .25f;
+    }
+    if (view>=34) {
+      PanelLayer plates;
+      plates.pivot = view==34 ? std::array<float,2>{1455,407} : std::array<float,2>{285,164};
+      focusPart(panel,plates,fit,4.8f);
+    }
+    apparatusCad::zoom=zoomGoal;
+    panX=panGoalX;
+    panY=panGoalY;
+    I::GetIO().MousePos = view>=3 && view<23 ? ImVec2(800,450) : ImVec2(-1,-1);
+    I::NewFrame();
+    if (view != 2) {
+      if (view!=18) panelFade = 1.f;
+      if (view>=5 && view<=9) {
+        guideTab=view==5?0:view==6?1:2;
+        guideDiagram=view>=7?view-7:0;
+        guideCategory=-1;
+        guideCard=master->at("id");
+        guideFade=1;
+        guideOpen=true;
+      }
+      if (view==6 && !trace.empty()) {
+        pumpTrace={};
+        const auto timestamp=GetTickCount64();
+        for (unsigned i=0;i<trace.size();++i)
+          samplePump(&apparatus,trace[i],timestamp-(trace.size()-i)*500);
+      }
+      if (view==10 || view==11) {
+        panelMode=2;
+        practice=true;
+        practiceState=apparatus.state;
+        tutorialStep=6;
+        lessonPart=2;
+        completedModules=31;
+        focusTutorial=true;
+        resetLessonStep();
+        lessonFade=1.f;
+        if (view==11) {
+          guideOpen=true;
+          guideFade=1;
+          guideTab=4;
+        }
+      }
+      if (view==12) {
+        guideOpen=true;
+        guideFade=1;
+        guideTab=3;
+      }
+      paintPanel(apparatus.state, closingVisual, index, &apparatus);
+    } else {
+      promptFade = 1.f;
+      drawPrompt(true, .66f);
+    }
+    I::Render();
+    auto *data = I::GetDrawData();
+    assert(data->TotalVtxCount > 50);
+    if (view>=15 && view<=18) {
+      unsigned blackVertices = 0;
+      for (const auto *list : data->CmdLists)
+        for (const auto &vertex : list->VtxBuffer)
+          blackVertices += vertex.col == IM_COL32_BLACK;
+      assert(blackVertices > 100);
+    }
+    assert(SUCCEEDED(device->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff282f35, 1, 0)));
+    assert(SUCCEEDED(device->BeginScene()));
+    ImGui_ImplDX9_RenderDrawData(data);
+    assert(SUCCEEDED(device->EndScene()));
+    IDirect3DSurface9 *back = nullptr, *pixels = nullptr;
+    assert(SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)));
+    assert(SUCCEEDED(device->CreateOffscreenPlainSurface(1600,900,pp.BackBufferFormat,
+        D3DPOOL_SYSTEMMEM,&pixels,nullptr)));
+    assert(SUCCEEDED(device->GetRenderTargetData(back,pixels)));
+    D3DLOCKED_RECT locked{};
+    assert(SUCCEEDED(pixels->LockRect(&locked,nullptr,D3DLOCK_READONLY)));
+    const char *names[] = {"left","right","hud","left-assisted","right-assisted",
+      "manual","dashboard","hydraulic","governor","services","tutorial","modules","references","left-label-zoom","right-label-zoom","gauge-zoom","discharge-zoom","discharge-mid-zoom","discharge-moving","knob-rotated","driver-discharge","driver-discharge-moving","primer"};
+    const S name = view<23 ? names[view] : view<=33 ? "psi-"+std::to_string(50*(view-23)) :
+                   view==34 ? "plates-left" : "plates-right";
+    std::ofstream file(output / (name + ".ppm"), std::ios::binary);
+    file << "P6\n1600 900\n255\n";
+    for (int y = 0; y < 900; ++y) {
+      const auto *row = static_cast<const BYTE *>(locked.pBits) + y * locked.Pitch;
+      for (int x = 0; x < 1600; ++x) {
+        const char rgb[]{char(row[4*x+2]), char(row[4*x+1]), char(row[4*x])};
+        file.write(rgb, 3);
+      }
+    }
+    assert(file);
+    pixels->UnlockRect();
+    pixels->Release();
+    back->Release();
+  }
+  ImGui_ImplDX9_Shutdown();
+  I::DestroyContext();
+  device->Release();
+  dx->Release();
+  DestroyWindow(host);
+  puts("Firetruck Blender/DX9 assets, rotated vehicle side selection and panel/HUD readback passed");
+}

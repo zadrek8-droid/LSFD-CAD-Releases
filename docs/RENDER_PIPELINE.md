@@ -1,0 +1,3 @@
+# Render Pipeline
+
+Los scripts de `scripts/vehicle/apparatus` trabajan con modelos autorizados mediante Blender y DragonFF. `scout2.mjs` apoya la inspección de recursos RenderWare y el flujo GTA Scout. `render_407.py` genera vistas y `pack_407.py` prepara su entrega. `render_original_ink_407.py` recupera las inscripciones del TXD mediante un pase de emisión directa. `apply_original_ink_407.py` compone el resultado preservando las transparencias. `project_labels_407.py` calcula posiciones que corresponden a las poses. Los scripts necesitan el modelo, las texturas y dependencias externas de la estación de trabajo.

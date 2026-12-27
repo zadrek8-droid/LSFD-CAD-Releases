@@ -1,0 +1,27 @@
+name: Apparatus x86 checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - client/apparatus/**
+      - client/input/**
+      - tests/queue*.cpp
+      - tests/apparatus.cpp
+      - .github/workflows/apparatus.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise x86 input routing and selection
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars32.bat"
+          for %%t in (queue queue_win apparatus mdt_math) do (
+            cl /EHsc /std:c++17 /utf-8 tests\%%t.cpp user32.lib || exit /b 1
+            %%t.exe || exit /b 1
+          )

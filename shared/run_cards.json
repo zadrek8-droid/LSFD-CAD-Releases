@@ -1,0 +1,62 @@
+{
+  "GSW": ["RA11"],
+  "Structure Fire": [
+    "TF11",
+    "RA11",
+    "BC2"
+  ],
+  "Commercial Structure Fire": [],
+  "Residential Structure Fire": [],
+  "Vehicle Fire": [
+    "E11"
+  ],
+  "Brush Fire": [
+    "E11",
+    "LF11"
+  ],
+  "Outside Fire": [],
+  "Smoke Investigation": [
+    "E11"
+  ],
+  "Fire Alarm": [
+    "LF11"
+  ],
+  "Medical Emergency": [],
+  "BLS Medical Emergency": [
+    "RA811"
+  ],
+  "ALS Medical Emergency": [
+    "RA11",
+    "FR11"
+  ],
+  "Cardiac Arrest": [
+    "E11",
+    "RA11",
+    "FR11"
+  ],
+  "Difficulty Breathing": [],
+  "Unconscious Person": [],
+  "Traumatic Injury": [],
+  "Overdose": [],
+  "Traffic Collision": [
+    "E11",
+    "RA11"
+  ],
+  "Traffic Collision with Entrapment": [],
+  "Vehicle Extrication": [
+    "LF11",
+    "RA11",
+    "BC2"
+  ],
+  "Technical Rescue": [],
+  "Person Trapped": [],
+  "Elevator Rescue": [],
+  "Hazardous Materials": [],
+  "Gas Leak": [],
+  "Public Assistance": [
+    "E11"
+  ],
+  "Service Call": [],
+  "Mutual Aid": [],
+  "Other Incident": []
+}

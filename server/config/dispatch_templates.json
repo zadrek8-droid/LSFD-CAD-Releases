@@ -1,0 +1,7 @@
+{
+  "initial": "[DISPATCHER] {units}, {address}, {incident_type_es}.",
+  "additional": "[DISPATCHER] {additional_units}, respondan en apoyo al incidente en {address}.",
+  "update": "[DISPATCHER] Unidades asignadas al incidente en {address}, {update_text}.",
+  "cancel": "[DISPATCHER] Se cancela la respuesta de {units} al incidente en {address}.",
+  "close": "[DISPATCHER] Incidente en {address} finalizado."
+}

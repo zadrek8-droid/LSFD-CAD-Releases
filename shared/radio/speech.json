@@ -1,0 +1,306 @@
+{
+  "identifiers": {
+    "METRO": "Metro",
+    "E11": "Engine Eleven",
+    "E211": "Engine Two Eleven",
+    "T11": "Truck Eleven",
+    "FR11": "Fast Response Eleven",
+    "RA11": "Rescue Eleven",
+    "RA211": "Rescue Two Eleven",
+    "RA611": "Rescue Six Eleven",
+    "RA811": "Rescue Eight Eleven",
+    "BC2": "Battalion Two",
+    "LF11": "Light Force Eleven",
+    "TF11": "Task Force Eleven"
+  },
+  "general": {
+    "code_three": [
+      "Responding Code Three.",
+      "Code Three response."
+    ],
+    "code_two": [
+      "Responding Code Two.",
+      "Code Two response."
+    ],
+    "available_radio": [
+      "Available on the radio.",
+      "Available by radio."
+    ],
+    "oxygen": [
+      "Refilling oxygen.",
+      "Replenishing oxygen."
+    ],
+    "cleaning": [
+      "Cleaning the unit.",
+      "Unit cleanup in progress."
+    ],
+    "decontamination": [
+      "Decontamination in progress.",
+      "Beginning decontamination."
+    ],
+    "relief": [
+      "Crew relief in progress.",
+      "Crew relief underway."
+    ],
+    "positioned": [
+      "In position.",
+      "At the assigned position."
+    ],
+    "go_ahead": [
+      "Go ahead.",
+      "Proceed with your traffic."
+    ],
+    "weak_signal": [
+      "Weak signal.",
+      "Your signal is weak."
+    ],
+    "interference": [
+      "Receiving interference.",
+      "There is static on the channel."
+    ],
+    "confirm": [
+      "Please confirm.",
+      "Can you confirm?"
+    ],
+    "priority_traffic": [
+      "Priority traffic.",
+      "Priority message."
+    ],
+    "do_you_copy": [
+      "Do you copy?",
+      "How do you copy?"
+    ]
+  },
+  "tactical": {
+    "investigating": [
+      "Investigating."
+    ],
+    "nothing_showing": [
+      "Nothing showing."
+    ],
+    "smoke_showing": [
+      "Smoke showing."
+    ],
+    "light_smoke": [
+      "Light smoke showing."
+    ],
+    "heavy_smoke": [
+      "Heavy smoke showing."
+    ],
+    "fire_showing": [
+      "Fire showing."
+    ],
+    "working_fire": [
+      "Confirmed structure fire."
+    ],
+    "first_floor": [
+      "Fire on the first floor."
+    ],
+    "second_floor": [
+      "Fire on the second floor."
+    ],
+    "attic": [
+      "Fire in the attic."
+    ],
+    "basement": [
+      "Fire in the basement."
+    ],
+    "extension": [
+      "Fire extending."
+    ],
+    "interior": [
+      "Interior attack underway."
+    ],
+    "defensive": [
+      "Defensive operations underway."
+    ],
+    "exterior": [
+      "Exterior attack underway."
+    ],
+    "line_deployed": [
+      "Line deployed."
+    ],
+    "line_charged": [
+      "Line charged."
+    ],
+    "water_on_fire": [
+      "Water on the fire.",
+      "We have water on the fire."
+    ],
+    "advancing": [
+      "Advancing the line."
+    ],
+    "withdrawing": [
+      "Backing out."
+    ],
+    "fire_located": [
+      "Fire located."
+    ],
+    "fire_decreasing": [
+      "Fire is decreasing."
+    ],
+    "knockdown": [
+      "Fire knocked down."
+    ],
+    "fire_under_control": [
+      "Fire under control."
+    ],
+    "fire_extinguished": [
+      "Fire extinguished."
+    ],
+    "hotspots": [
+      "Checking for hot spots."
+    ],
+    "overhaul": [
+      "Overhaul in progress."
+    ],
+    "ventilation": [
+      "Ventilation underway."
+    ],
+    "vent_requested": [
+      "Requesting ventilation."
+    ],
+    "vent_ready": [
+      "Ventilation crew in position."
+    ],
+    "vent_complete": [
+      "Ventilation complete."
+    ],
+    "vent_horizontal": [
+      "Horizontal ventilation underway."
+    ],
+    "vent_vertical": [
+      "Vertical ventilation underway."
+    ],
+    "vent_mechanical": [
+      "Mechanical ventilation underway."
+    ],
+    "smoke_clearing": [
+      "Visibility is improving."
+    ],
+    "pending_clearance": [
+      "Awaiting authorization."
+    ],
+    "primary_search": [
+      "Primary search underway."
+    ],
+    "primary_clear": [
+      "Primary search negative."
+    ],
+    "primary_complete": [
+      "Primary search complete.",
+      "Primary search is complete."
+    ],
+    "secondary_search": [
+      "Secondary search underway."
+    ],
+    "secondary_clear": [
+      "Secondary search negative."
+    ],
+    "secondary_complete": [
+      "Secondary search complete."
+    ],
+    "victim_found": [
+      "Victim located."
+    ],
+    "victim_removed": [
+      "Victim removed."
+    ],
+    "personnel_out": [
+      "Personnel clear of the structure."
+    ],
+    "water_supply": [
+      "Water supply established.",
+      "Water supply is established."
+    ],
+    "hydrant": [
+      "Hydrant located."
+    ],
+    "supply_line": [
+      "Supply line ready."
+    ],
+    "request_water": [
+      "Requesting water."
+    ],
+    "low_pressure": [
+      "Low water pressure."
+    ],
+    "supply_restored": [
+      "Water supply restored."
+    ],
+    "evacuation": [
+      "Evacuating the structure."
+    ],
+    "exposure": [
+      "Exposure threatened."
+    ],
+    "command_established": [
+      "Command established."
+    ],
+    "command_transferred": [
+      "Command transferred."
+    ],
+    "command_terminated": [
+      "Command terminated."
+    ],
+    "sector_assigned": [
+      "Sector assigned."
+    ],
+    "tactical_resources": [
+      "Requesting additional resources."
+    ],
+    "tactical_relief": [
+      "Requesting relief."
+    ],
+    "operations_suspended": [
+      "Operations suspended."
+    ],
+    "operations_resumed": [
+      "Operations resumed."
+    ],
+    "par_complete": [
+      "All personnel accounted for.",
+      "Personnel accountability complete."
+    ],
+    "emergency_traffic": [
+      "Emergency traffic."
+    ],
+    "mayday": [
+      "Firefighter in distress."
+    ],
+    "incident_stable": [
+      "Incident stabilized."
+    ],
+    "operations_complete": [
+      "Operations complete."
+    ],
+    "copy_tactical": [
+      "Copy that.",
+      "Received."
+    ],
+    "request_tactical_support": [
+      "Requesting tactical support.",
+      "Need additional support."
+    ],
+    "do_you_copy_tactical": [
+      "Do you copy?",
+      "Can you hear me?",
+      "Are you receiving me?"
+    ],
+    "go_ahead_tactical": [
+      "Go ahead.",
+      "Go ahead with your traffic.",
+      "You may transmit."
+    ],
+    "standby_tactical": [
+      "Stand by.",
+      "Please stand by.",
+      "Stand by a moment."
+    ],
+    "aerial_deploying": [
+      "Deploying the aerial ladder.",
+      "We're deploying the aerial ladder.",
+      "Extending the aerial ladder."
+    ]
+  }
+}

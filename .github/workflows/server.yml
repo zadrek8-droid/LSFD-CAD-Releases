@@ -1,0 +1,61 @@
+name: Server validation and image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - client/version.h
+      - server/**
+      - shared/radio/**
+      - deploy/iri/**
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/server.yml
+  pull_request:
+    paths:
+      - client/version.h
+      - server/**
+      - shared/radio/**
+      - deploy/iri/**
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/server.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test --if-present
+      - run: npm run check
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: lsfd-cad:ci
+      - name: Validate IRI Compose
+        run: docker compose -f deploy/iri/compose.yml config --quiet
+        working-directory: .
+        env:
+          IRI_API_KEY: ci-placeholder
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/iri/Dockerfile
+          push: false
+          tags: lsfd-iri:ci

@@ -1,0 +1,62 @@
+{
+  "units": {},
+  "events": {},
+  "channels": [
+    {
+      "id": 1,
+      "name": "FIRE DISPATCH",
+      "frequency_ic": "483 MHz",
+      "visual": "Textures/channel_01.png",
+      "folder": "01",
+      "aliases": []
+    },
+    {
+      "id": 2,
+      "name": "EMS DISPATCH",
+      "frequency_ic": "860 MHz",
+      "visual": "Textures/channel_02.png",
+      "folder": "02",
+      "aliases": []
+    },
+    {
+      "id": 3,
+      "name": "CENTRAL OPS",
+      "frequency_ic": "857 MHz",
+      "visual": "Textures/channel_03.png",
+      "folder": "03",
+      "aliases": []
+    },
+    {
+      "id": 4,
+      "name": "COMMAND",
+      "frequency_ic": "856 MHz",
+      "visual": "Textures/channel_04.png",
+      "folder": "04",
+      "aliases": []
+    },
+    {
+      "id": 5,
+      "name": "TAC 12",
+      "frequency_ic": "154 MHz",
+      "visual": "Textures/channel_05.png",
+      "folder": "05",
+      "aliases": []
+    },
+    {
+      "id": 6,
+      "name": "TAC 14",
+      "frequency_ic": "1520 MHz",
+      "visual": "Textures/channel_06.png",
+      "folder": "06",
+      "aliases": []
+    },
+    {
+      "id": 7,
+      "name": "TAC 20",
+      "frequency_ic": "1911 MHz",
+      "visual": "Textures/channel_07.png",
+      "folder": "07",
+      "aliases": []
+    }
+  ]
+}
