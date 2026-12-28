@@ -1,3 +1,9 @@
+## LSFD CAD V1.1
+
+- Panel local de aeroescala para el Tiller Truck en el slot 544, con punto de acceso medido en la plataforma giratoria.
+- Consola original renderizada en Blender, movimientos de mando, tooltips, zoom y desplazamiento. Pantalla Pierce con cinco p?ginas de simulaci?n y mandos locales.
+- [Instalaci?n y verificaciones de V1.1](docs/release-v1.1.0.md).
+
 ## LSFD CAD V1.0.5.7 · Estable
 
 - El lector de autorización local admite BOM UTF-8 y espacios exteriores. El gate de release exige HTTP 101, sesión autenticada y snapshot inicial en dos conexiones con el ASI del 7z.

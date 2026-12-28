@@ -169,7 +169,64 @@ int main(int argc, char **argv) {
   const auto *master=cardBy("pressure",true);
   assert(master && guideLocation(*master).second);
   assert(pumpSearchFold("Presión")=="presion");
-  for (int view = 0; view < 36; ++view) {
+  const bool hasTiller = std::filesystem::is_regular_file(
+      root + "Resources/Apparatus/Blender544/tiller-544.json");
+  if (hasTiller) {
+    assert(tiller::load());
+    tiller::Vehicle tillerVehicle;
+    tillerVehicle.platform = vehicle;
+    tillerVehicle.stationary = true;
+    const auto now = GetTickCount64();
+    tillerVehicle.seen = now;
+    position.position = vehicle.transform({-1.16f,-.15f,1.066025f});
+    assert(tiller::distanceToConsole(tillerVehicle,ped,now) >= 0);
+    position.position = vehicle.transform({-1.16f,-.15f,-.5f});
+    assert(tiller::distanceToConsole(tillerVehicle,ped,now) < 0);
+    position.position = vehicle.transform({-.7f,2.6f,1.066025f});
+    assert(tiller::distanceToConsole(tillerVehicle,ped,now) < 0);
+    auto &io = I::GetIO();
+    io.DisplaySize = {1600,900};
+    io.DeltaTime = 1.f/60;
+    tiller::ui.fade = 1;
+    const auto mouseAt = [&](unsigned i) {
+      const auto &box = tiller::assets->sprites[i].hit;
+      const auto w = float(tiller::assets->base.width), h = float(tiller::assets->base.height);
+      const float scale = pumpPanel::fit(io.DisplaySize.x,io.DisplaySize.y,w,h);
+      return ImVec2((io.DisplaySize.x+(box[0]+box[2]-w)*scale)*.5f,
+                    (io.DisplaySize.y+(box[1]+box[3]-h)*scale)*.5f);
+    };
+    const auto frame = [&] {
+      ImGui_ImplDX9_NewFrame();
+      I::NewFrame();
+      tiller::draw(true);
+      I::EndFrame();
+    };
+    const auto click = [&](unsigned control) {
+      const auto p = mouseAt(control);
+      io.AddMousePosEvent(p.x,p.y);
+      io.AddMouseButtonEvent(0,true);
+      frame();
+      io.AddMouseButtonEvent(0,false);
+      frame();
+    };
+    click(tiller::speed);
+    assert(tiller::ui.speedIndex == 2);
+    click(tiller::firstPage + 2);
+    assert(tiller::ui.pageIndex == 2);
+    const auto p = mouseAt(8);
+    io.AddMousePosEvent(p.x,p.y);
+    io.AddMouseButtonEvent(0,true);
+    frame();
+    io.AddMousePosEvent(p.x,p.y-90);
+    frame();
+    assert(tiller::ui.target[8] == 1 && tiller::ui.pose[8] > .5f && tiller::ui.pose[8] < 1);
+    const float deflected = tiller::ui.pose[8];
+    io.AddMouseButtonEvent(0,false);
+    frame();
+    assert(tiller::ui.target[8] == .5f && tiller::ui.pose[8] < deflected && tiller::ui.pose[8] > .5f);
+
+  }
+  for (int view = 0; view < (hasTiller ? 39 : 36); ++view) {
     I::GetIO().DisplaySize = {1600,900};
     I::GetIO().DeltaTime = 1.f/60;
     ImGui_ImplDX9_NewFrame();
@@ -228,7 +285,23 @@ int main(int argc, char **argv) {
     panY=panGoalY;
     I::GetIO().MousePos = view>=3 && view<23 ? ImVec2(800,450) : ImVec2(-1,-1);
     I::NewFrame();
-    if (view != 2) {
+    if (view >= 36) {
+      tiller::ui = tiller::Session{};
+      tiller::ui.fade = 1;
+      if (view == 36) {
+        drawPrompt(true,.66f,true);
+      } else {
+        if (view == 38) {
+          tiller::ui.pageIndex = 1;
+          tiller::ui.speedIndex = 2;
+          tiller::ui.pose[tiller::speed] = tiller::ui.target[tiller::speed] = 1.f;
+          tiller::ui.pose[8] = tiller::ui.target[8] = 1.f;
+          tiller::ui.pose[9] = tiller::ui.target[9] = 0.f;
+          tiller::ui.pose[10] = tiller::ui.target[10] = 1.f;
+        }
+        tiller::draw(true);
+      }
+    } else if (view != 2) {
       if (view!=18) panelFade = 1.f;
       if (view>=5 && view<=9) {
         guideTab=view==5?0:view==6?1:2;
@@ -294,7 +367,8 @@ int main(int argc, char **argv) {
     const char *names[] = {"left","right","hud","left-assisted","right-assisted",
       "manual","dashboard","hydraulic","governor","services","tutorial","modules","references","left-label-zoom","right-label-zoom","gauge-zoom","discharge-zoom","discharge-mid-zoom","discharge-moving","knob-rotated","driver-discharge","driver-discharge-moving","primer"};
     const S name = view<23 ? names[view] : view<=33 ? "psi-"+std::to_string(50*(view-23)) :
-                   view==34 ? "plates-left" : "plates-right";
+                   view==34 ? "plates-left" : view==35 ? "plates-right" :
+                   view==36 ? "tiller-prompt" : view==37 ? "tiller-panel" : "tiller-active";
     std::ofstream file(output / (name + ".ppm"), std::ios::binary);
     file << "P6\n1600 900\n255\n";
     for (int y = 0; y < 900; ++y) {
@@ -309,6 +383,7 @@ int main(int argc, char **argv) {
     pixels->Release();
     back->Release();
   }
+  tiller::assets.reset();
   ImGui_ImplDX9_Shutdown();
   I::DestroyContext();
   device->Release();

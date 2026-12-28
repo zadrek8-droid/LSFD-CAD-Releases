@@ -106,6 +106,7 @@ inline BYTE *__cdecl scan(BYTE *frame, void *data) {
       frame, scan, data);
   return frame;
 }
+#include "panel_544.h"
 struct Hitch {
   BYTE *root = nullptr;
   BYTE *frame = nullptr;
@@ -195,8 +196,10 @@ inline void observe(void *car) {
   if (!rootFrame)
     return;
   const short model = at<short>(car, 0x22);
-  if (model == 544)
+  if (model == 544) {
     articulate(car, rootFrame, *matrix, now);
+    tiller::observe(car, object, rootFrame, *matrix, now);
+  }
   if (model != 407)
     return;
   if (!enabled || !supported || !online)
@@ -325,6 +328,12 @@ inline void tick() {
     else
       ++it;
   }
+  for (auto it = tiller::vehicles.begin(); it != tiller::vehicles.end();) {
+    if (now - it->second.seen > 1000)
+      it = tiller::vehicles.erase(it);
+    else
+      ++it;
+  }
   static bool loaded = false;
   if (!loaded) {
     loaded = true;
@@ -354,6 +363,8 @@ inline void tick() {
         std::clamp(atoi(cfg("Apparatus", "HoldMs", "800").c_str()), 300, 4000);
   }
   if (!enabled || !supported || !online || !foreground() || !hookReady) {
+    tiller::close();
+    tiller::ui.fade = 0;
     finish();
     holding = nullptr;
     resetHold();
@@ -361,6 +372,8 @@ inline void tick() {
     return;
   }
   if (!sampConnected()) {
+    tiller::close();
+    tiller::ui.fade = 0;
     finish();
     holding = nullptr;
     while (!fleet.empty())
@@ -415,6 +428,10 @@ inline void tick() {
       send(a, "renew");
       renewed = now;
     }
+    return;
+  }
+  if (tiller::tick(ped,now)) {
+    holding = nullptr;
     return;
   }
   if (panelFade > 0)

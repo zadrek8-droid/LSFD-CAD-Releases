@@ -12,7 +12,8 @@ if (!$Distribution) { $Distribution = Join-Path $PSScriptRoot '../FINAL/modloade
 $distributionRoot = (Resolve-Path -LiteralPath $Distribution).Path
 if ((Split-Path -Leaf $distributionRoot) -ne 'modloader') { throw 'Expected a modloader directory.' }
 $output = Split-Path -Parent $distributionRoot
-$asset = "LSFD-CAD-V$Version.7z"
+$displayVersion = if ($Version -eq '1.1.0') { '1.1' } else { $Version }
+$asset = "LSFD-CAD-V$displayVersion.7z"
 $package = Join-Path $output $asset
 $client = Join-Path $distributionRoot 'LSFD CAD'
 $data = Join-Path $client 'LSFD_CAD'
@@ -25,6 +26,21 @@ foreach ($required in @('config.defaults.ini','lib/lsfd_bass.dll','Resources/App
     'Resources/Radio/voice_manifest.json','Resources/MDT/ShareTechMono-Regular.ttf')) {
   if (!(Test-Path -LiteralPath (Join-Path $data $required) -PathType Leaf)) {
     throw "Missing distribution resource $required."
+  }
+}
+if ([version]$Version -ge [version]'1.1.0') {
+  $aerial = Join-Path $data 'Resources/Apparatus/Blender544'
+  $profile = Get-Content -LiteralPath "$aerial/tiller-544.json" -Raw | ConvertFrom-Json
+  $requiredFrames = @('base.png')
+  foreach ($control in $profile.controls.PSObject.Properties) {
+    for ($index = 0; $index -lt $control.Value.count; $index++) {
+      $requiredFrames += "$($control.Name)-$index.png"
+    }
+  }
+  foreach ($frame in $requiredFrames) {
+    if (!(Test-Path -LiteralPath (Join-Path $aerial $frame) -PathType Leaf)) {
+      throw "Missing Tiller console sprite $frame."
+    }
   }
 }
 $excluded = '(?i)(?:^|[\\/])(?:member-pass[^\\/]*|cad-access-token[^\\/]*|\.env[^\\/]*|logs?|cache|__pycache__|\.git|node_modules|crashdumps?)(?:[\\/]|$)|\.(?:blend\d?|log|tmp|bak|dmp|pdb|key|pem|pfx|cpp|ps1|py|sqlite(?:-wal|-shm)?|db)$'
@@ -87,14 +103,14 @@ $header = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($publishe
 if ($header -notmatch ('(?m)^#define CAD_VERSION_STRING "' + [regex]::Escape($Version) + '"\s*$')) {
   throw 'The public source version must match the compiled ASI.'
 }
-& gh release view "v$Version" --repo $repo --json tagName 2>$null | Out-Null
+& gh release view "v$displayVersion" --repo $repo --json tagName 2>$null | Out-Null
 if ($LASTEXITCODE) {
-  & gh release create "v$Version" $package --repo $repo --target $publicCommit --title "LSFD CAD V$Version" --notes-file $notes
+  & gh release create "v$displayVersion" $package --repo $repo --target $publicCommit --title "LSFD CAD V$displayVersion" --notes-file $notes
 } else {
-  & gh release upload "v$Version" $package --repo $repo
+  & gh release upload "v$displayVersion" $package --repo $repo
 }
 if ($LASTEXITCODE) { throw 'GitHub release upload failed.' }
-$download = "https://github.com/$repo/releases/download/v$Version/$asset"
+$download = "https://github.com/$repo/releases/download/v$displayVersion/$asset"
 $public = Invoke-WebRequest -UseBasicParsing -Method Head -Uri $download
 if ($public.StatusCode -ne 200) { throw 'Anonymous download could not be verified.' }
 $download

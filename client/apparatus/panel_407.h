@@ -268,7 +268,7 @@ inline ImU32 panelColor(int r, int g, int b, float alpha) {
 inline void resetHold() {
   promptFade = promptProgress = 0;
 }
-inline void drawPrompt(bool visible, float progress) {
+inline void drawPrompt(bool visible, float progress, bool aerial = false) {
   const float dt = frameSeconds();
   promptFade = pumpPanel::approach(promptFade, visible ? 1.f : 0.f, dt, 19.f);
   promptProgress = progress > 0 ? progress : pumpPanel::approach(promptProgress, 0, dt, 19.f);
@@ -286,13 +286,13 @@ inline void drawPrompt(bool visible, float progress) {
     draw->PathArcTo(circle, 16*s, -1.570796f, -1.570796f+6.283185f*promptProgress, 48);
     draw->PathStroke(panelColor(240,244,249,promptFade), 0, 2.f*s);
   }
-  const char key[] = {char(interaction), 0};
+  const char key[] = {aerial ? 'E' : char(interaction), 0};
   const auto glyph = panelSemiBold->CalcTextSizeA(16*s, FLT_MAX, 0, key);
   draw->AddText(panelSemiBold, 16*s, {circle.x-glyph.x*.5f,circle.y-glyph.y*.5f},
                 panelColor(249,250,252,promptFade), key);
-  draw->AddText(panelSemiBold, 15*s, at(-75,-17), panelColor(249,250,252,promptFade), "OPERAR BOMBA");
+  draw->AddText(panelSemiBold, 15*s, at(-75,-17), panelColor(249,250,252,promptFade), aerial ? "OPERAR AEROESCALA" : "OPERAR BOMBA");
   draw->AddText(panelMedium, 12*s, at(-75,3), panelColor(196,204,215,promptFade),
-                "Mant\xC3\xA9n pulsado para interactuar");
+                aerial ? "Mant\xC3\xA9n pulsado E para interactuar." : "Mant\xC3\xA9n pulsado para interactuar");
 }
 
 
@@ -372,6 +372,29 @@ inline void panelText(ImDrawList &draw, ImFont *font, float size, ImVec2 pos,
 
 
 
+inline void zoomPanelAt(float wheel, ImVec2 mouse, ImVec2 screen,
+                        float &zoomGoal, float &panGoalX, float &panGoalY) {
+  const float target = std::clamp(zoomGoal*std::pow(1.21f,wheel),1.f,6.f);
+  const float ratio = target/zoomGoal;
+  const float x = mouse.x-screen.x*.5f, y = mouse.y-screen.y*.5f;
+  panGoalX = x+(panGoalX-x)*ratio;
+  panGoalY = y+(panGoalY-y)*ratio;
+  zoomGoal = target;
+}
+
+inline void easePanelView(float width, float height, float fitScale, ImVec2 screen, float dt,
+                          bool panning, float zoomGoal, float &panGoalX, float &panGoalY,
+                          float &zoom, float &panX, float &panY) {
+  const float limitX = std::max(0.f,width*fitScale*zoomGoal*.5f+screen.x*.30f);
+  const float limitY = std::max(0.f,height*fitScale*zoomGoal*.5f+screen.y*.30f);
+  panGoalX = std::clamp(panGoalX,-limitX,limitX);
+  panGoalY = std::clamp(panGoalY,-limitY,limitY);
+  zoom = pumpPanel::approach(zoom,zoomGoal,dt,21);
+  const float panRate = panning ? 32.f : 20.f;
+  panX = pumpPanel::approach(panX,panGoalX,dt,panRate);
+  panY = pumpPanel::approach(panY,panGoalY,dt,panRate);
+}
+
 #include "pump_guide.h"
 
 inline void paintPanel(const J &state, std::map<S, float> &visual, int index, Instance *owner) {
@@ -410,12 +433,7 @@ inline void paintPanel(const J &state, std::map<S, float> &visual, int index, In
     saveZoomAt = now+400;
   };
   if (owner && !drag && !mouseOnUi && io.MouseWheel != 0) {
-    const float target = std::clamp(zoomGoal*std::pow(1.21f,io.MouseWheel),1.f,6.f);
-    const float ratio = target/zoomGoal;
-    const float x = mouse.x-screen.x*.5f, y = mouse.y-screen.y*.5f;
-    panGoalX = x+(panGoalX-x)*ratio;
-    panGoalY = y+(panGoalY-y)*ratio;
-    zoomGoal = target;
+    zoomPanelAt(io.MouseWheel,mouse,screen,zoomGoal,panGoalX,panGoalY);
     rememberZoom();
   }
   if (owner && !drag && !mouseOnUi && I::IsMouseClicked(ImGuiMouseButton_Middle))
@@ -445,14 +463,7 @@ inline void paintPanel(const J &state, std::map<S, float> &visual, int index, In
       focusTutorial = false;
     }
   }
-  const float limitX = std::max(0.f,panel.width*fitScale*zoomGoal*.5f+screen.x*.30f);
-  const float limitY = std::max(0.f,panel.height*fitScale*zoomGoal*.5f+screen.y*.30f);
-  panGoalX = std::clamp(panGoalX,-limitX,limitX);
-  panGoalY = std::clamp(panGoalY,-limitY,limitY);
-  zoom = pumpPanel::approach(zoom,zoomGoal,dt,21);
-  const float panRate = panning ? 32.f : 20.f;
-  panX = pumpPanel::approach(panX,panGoalX,dt,panRate);
-  panY = pumpPanel::approach(panY,panGoalY,dt,panRate);
+  easePanelView(panel.width,panel.height,fitScale,screen,dt,panning,zoomGoal,panGoalX,panGoalY,zoom,panX,panY);
   const float scale = fitScale*zoom;
   const ImVec2 offset{(screen.x-panel.width*scale)*.5f+panX,
                      (screen.y-panel.height*scale)*.5f+panY+(1-panelFade)*12};

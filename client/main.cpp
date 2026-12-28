@@ -169,6 +169,8 @@ HRESULT WINAPI reset(V *d, D3DPRESENT_PARAMETERS *p) {
       releaseCAD();
     togglePending = false;
     apparatusCad::finish();
+    apparatusCad::tiller::close();
+    apparatusCad::tiller::ui.fade = 0;
     portable::reset();
     releaseRadar();
     ImGui_ImplDX9_InvalidateDeviceObjects();

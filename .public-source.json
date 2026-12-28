@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "d5369965682d57e60e47d0d749865c1ec47c2159",
+  "sourceCommit": "97bfc7a49e71be206fde12cdc2b5a2d94a1d6318",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -20,6 +20,7 @@
     "client/apparatus/label_projection_407.inc",
     "client/apparatus/label_readability_407.h",
     "client/apparatus/panel_407.h",
+    "client/apparatus/panel_544.h",
     "client/apparatus/panel_math.h",
     "client/apparatus/picking.h",
     "client/apparatus/pump_guide.h",
@@ -105,6 +106,7 @@
     "docs/images/pump-hydraulic.png",
     "docs/licenses/ModelExtras.txt",
     "docs/release-v1.0.5.7.md",
+    "docs/release-v1.1.0.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -128,6 +130,7 @@
     "scripts/vehicle/apparatus/pump.py",
     "scripts/vehicle/apparatus/reimport_firela.py",
     "scripts/vehicle/apparatus/render_407.py",
+    "scripts/vehicle/apparatus/render_544.py",
     "scripts/vehicle/apparatus/render_original_ink_407.py",
     "scripts/vehicle/apparatus/rig.py",
     "scripts/vehicle/apparatus/rw.py",

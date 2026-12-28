@@ -79,6 +79,13 @@ if (!(Test-Path -LiteralPath "$renders/firetruck-407.json" -PathType Leaf)) {
   throw "Generate the Blender407 distribution assets before packaging."
 }
 Copy-Item -LiteralPath $renders -Destination $apparatusData -Recurse
+if ([version]$version -ge [version]'1.1.0') {
+  $aerial = Join-Path $art 'Blender544'
+  if (!(Test-Path -LiteralPath "$aerial/tiller-544.json" -PathType Leaf)) {
+    throw "Generate the Blender544 console resources before packaging."
+  }
+  Copy-Item -LiteralPath $aerial -Destination $apparatusData -Recurse
+}
 Copy-Item -LiteralPath "$repo/client/resources/Apparatus/Guide" -Destination $apparatusData -Recurse
 foreach ($file in 'engine.json','truck.json','gauges.bgra','hydraulic.wav') {
   $legacy = Join-Path $source "Resources/Apparatus/$file"
