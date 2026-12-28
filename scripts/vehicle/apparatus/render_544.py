@@ -1,7 +1,7 @@
 """Render the original Tiller console in an isolated Blender session.
 
 blender --factory-startup --disable-autoexec -b ladder.blend --python-exit-code 1
-  --python render_544.py -- OUTPUT
+  --python render_544.py -- OUTPUT TEXTURES [PREVIEWS]
 """
 import json
 import math
@@ -13,17 +13,20 @@ import bpy
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Quaternion, Vector
 
-out = Path(sys.argv[sys.argv.index("--") + 1])
+out, textures, *preview_paths = map(Path, sys.argv[sys.argv.index("--") + 1:])
 out.mkdir(parents=True, exist_ok=True)
 scene = bpy.context.scene
 source = scene.objects["ladder_control"]
 assert len(source.data.vertices) == 967
+source_matrix = source.matrix_world.copy()
+scene = bpy.data.scenes.new("Tiller interface")
+bpy.context.window.scene = scene
 
 # Connected pieces in the original mesh. The center LCD button includes its icon.
 pieces = [
     ("stop", 64, 134, "press"), ("dc", 134, 159, "toggle"),
     ("speed", 159, 184, "selector"), ("ladder", 184, 209, "toggle"),
-    ("hydraulic", 209, 234, "toggle"), ("pattern", 234, 259, "lever"),
+    ("hydraulic", 209, 234, "hold"), ("pattern", 234, 259, "lever"),
     ("monitorTurn", 259, 284, "lever"), ("monitorLift", 284, 309, "lever"),
     ("extend", 309, 413, "stick"), ("turn", 413, 517, "stick"),
     ("lift", 517, 621, "stick"), ("page1", 661, 669, "press"),
@@ -39,7 +42,9 @@ for original in source.data.materials:
     material = original.copy()
     nodes = material.node_tree.nodes
     atlas = next(n for n in nodes if n.type == "TEX_IMAGE")
-    assert atlas.image.packed_file
+    filename = "ladderctrl_body.png" if "ladderctrl_body" in atlas.image.name else "ladderctrl_lcd.png"
+    atlas.image = bpy.data.images.load(str((textures / filename).resolve()))
+    assert tuple(atlas.image.size) == ((1024, 1024) if filename == "ladderctrl_body.png" else (256, 256))
     atlas.interpolation = "Cubic"
     emission = nodes.new("ShaderNodeEmission")
     material.node_tree.links.new(atlas.outputs["Color"], emission.inputs["Color"])
@@ -47,22 +52,21 @@ for original in source.data.materials:
     material.node_tree.links.new(emission.outputs[0], output.inputs["Surface"])
     materials.append(material)
 
-def split(name, indices):
+def split(name, faces):
     mesh = source.data.copy()
     bm = bmesh.new()
     bm.from_mesh(mesh)
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index not in indices], context="VERTS")
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in faces], context="FACES")
     bm.to_mesh(mesh)
     bm.free()
-    mesh.transform(source.matrix_world)
+    assert len(mesh.polygons) == len(faces), name
+    mesh.transform(source_matrix)
     for i, material in enumerate(materials):
         mesh.materials[i] = material
     obj = bpy.data.objects.new(name, mesh)
     scene.collection.objects.link(obj)
     return obj
 
-for obj in scene.objects:
-    obj.hide_render = True
 # Some islands have interleaved vertices. Select by connectivity, using only
 # the first vertex index as the donor identifier.
 neighbors = [set() for _ in source.data.vertices]
@@ -85,9 +89,23 @@ while unvisited:
 def vertices(first, end):
     return set.union(*(group for index, group in islands.items() if first <= index < end))
 
-animated = set.union(*(vertices(first, end) for _, first, end, kind in pieces if kind != "static"))
-base = split("Console and fixed components", set(range(967)) - animated)
-controls = {name: split(name, vertices(first, end)) for name, first, end, _ in pieces}
+# Lower rings are metal mounting hardware. Keep their original faces in the
+# fixed render and share only the seam vertices with the articulated geometry.
+fixed_faces = set(range(len(source.data.polygons)))
+controls = {}
+for name, first, end, kind in pieces:
+    island = vertices(first, end)
+    fixed_ring = 20 if name == "stop" else 10 if kind in {"lever", "toggle", "selector", "hold"} else 0
+    faces = {p.index for p in source.data.polygons
+             if set(p.vertices) <= island and max(p.vertices) >= first + fixed_ring}
+    if kind != "static":
+        assert faces and faces <= fixed_faces, name
+        fixed_faces -= faces
+    controls[name] = split(name, faces)
+    controls[name].hide_render = True
+base = split("Console and fixed components", fixed_faces)
+assert len(base.data.polygons) + sum(len(controls[name].data.polygons)
+    for name, _, _, kind in pieces if kind != "static") == len(source.data.polygons)
 
 camera = bpy.data.objects.new("Console camera", bpy.data.cameras.new("Console camera"))
 scene.collection.objects.link(camera)
@@ -98,7 +116,7 @@ camera.data.type = "ORTHO"
 camera.data.ortho_scale = .735
 scene.camera = camera
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 12
+scene.cycles.samples = 8
 scene.cycles.use_denoising = False
 scene.render.resolution_percentage = 100
 width, height = 1824, 1984
@@ -133,11 +151,12 @@ def bounds(points, padding=0):
 
 base.hide_render = False
 render("base")
-base.hide_render = True
-screen = sorted((project(source.matrix_world @ source.data.vertices[i].co)
+base.is_holdout = True
+screen = sorted((project(source_matrix @ source.data.vertices[i].co)
                  for i in islands[717]), key=lambda p: p[1])
 top, bottom = sorted(screen[:2]), sorted(screen[2:])
-profile = {"width": width, "height": height, "lcd": [*top, *bottom[::-1]], "controls": {}}
+profile = {"schema": 2, "width": width, "height": height, "lcd": [*top, *bottom[::-1]], "controls": {}}
+preview_poses = {}
 for name, _, _, kind in pieces:
     obj = controls[name]
     rest = [v.co.copy() for v in obj.data.vertices]
@@ -146,33 +165,45 @@ for name, _, _, kind in pieces:
         profile["controls"][name] = {"hit": hit, "count": 0}
         continue
 
-    normal = Vector((0, .77, .64)) if name in {"stop", "dc", "speed", "ladder", "hydraulic"} or name.startswith("page") else Vector((0, 1, 0))
+    upper = kind in {"toggle", "selector", "hold"} or name == "stop" or name.startswith("page")
+    normal = Vector((0, .77, .64)) if upper else Vector((0, 1, 0))
     if kind in {"stick", "lever"}:
-        normal = Vector((0, .116, .993))
+        normal = Vector((0, .121, .993))
     coordinates = [v.dot(normal) for v in rest]
     low, high = min(coordinates), max(coordinates)
     foot = [v for v in rest if v.dot(normal) < low + (high-low)*.12]
     pivot = sum(foot, Vector()) / len(foot)
-    axis = Vector((1, 0, 0)) if name not in {"turn", "monitorTurn"} else Vector((0, -.993, .116))
-    if kind == "dial":
-        axis = normal
-    count = {"stick": 25, "lever": 17, "toggle": 9, "selector": 17, "press": 7, "dial": 25}[kind]
+    axis = normal if kind == "dial" else Vector((1, 0, 0))
+    count = {"stick": 65, "lever": 17, "hold": 9, "toggle": 9, "selector": 17, "press": 7, "dial": 25}[kind]
+    if kind in {"lever", "toggle", "selector", "hold"}:
+        joint = [v for v, depth in zip(rest, coordinates) if abs(depth-low-.0027) < .0015]
+        assert len(joint) == 5, name
+        pivot = sum(joint, Vector()) / len(joint)
 
     def pose(fraction):
         direction = fraction * 2 - 1
         if kind == "press":
-            return [v - normal * fraction * (.013 if name == "stop" else .005) for v in rest]
-        angle = {"stick": .34, "lever": .36, "toggle": .40, "selector": .44, "dial": 2.35}[kind]
-        if kind == "toggle":
-            direction = fraction
+            # Leave the shared mounting seam seated on the face.
+            return [v - normal * fraction * (.010 if name == "stop" else .003) *
+                    (min(1, (depth-low)/.008) if name == "stop" else 1)
+                    for v, depth in zip(rest, coordinates)]
+        angle = {"stick": .37, "lever": .48, "hold": .42, "toggle": .42, "selector": .44, "dial": 2.35}[kind]
         result = []
         for v, depth in zip(rest, coordinates):
-            # Keep the boot's mounting ring seated and bend the original folds.
-            weight = min(1, max(0, (depth - low) / ((high-low)*.40))) if kind == "stick" else 1
+            if kind == "stick":
+                # Keep both rings of the mounting flange seated and move the
+                # shaft and grip rigidly from the top of the rubber bellows.
+                weight = min(1, max(0, (depth - low - .009) / .035))
+            elif kind in {"lever", "toggle", "selector", "hold"}:
+                weight = max(0, min(1, (depth - low) / .0027))
+            else:
+                weight = 1
             result.append(pivot + Quaternion(axis, angle*direction*weight) @ (v-pivot))
         return result
 
     poses = [pose(i/(count-1)) for i in range(count)]
+    neutral = .5 if kind in {"stick", "lever", "selector", "dial"} else 0
+    preview_poses[name] = (pose(neutral), pose(1 if name not in {"turn", "monitorLift"} else 0))
     rect = bounds([project(v) for pose_vertices in poses for v in pose_vertices], 4)
     assert 0 <= rect[0] < rect[2] <= width and 0 <= rect[1] < rect[3] <= height, (name, rect)
     obj.hide_render = False
@@ -184,3 +215,16 @@ for name, _, _, kind in pieces:
     obj.hide_render = True
     profile["controls"][name] = {"hit": hit, "rect": rect, "count": count}
 (out / "tiller-544.json").write_text(json.dumps(profile, indent=2), encoding="utf-8")
+
+if preview_paths:
+    base.is_holdout = False
+    out = preview_paths[0]
+    out.mkdir(parents=True, exist_ok=True)
+    for state, filename in enumerate(("neutral", "active")):
+        for name, positions in preview_poses.items():
+            obj = controls[name]
+            obj.hide_render = False
+            for vertex, position in zip(obj.data.vertices, positions[state]):
+                vertex.co = position
+            obj.data.update()
+        render(filename)

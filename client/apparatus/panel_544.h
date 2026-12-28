@@ -1,7 +1,7 @@
 #pragma once
 // Included inside apparatusCad. The Tiller state is local to this panel.
 namespace tiller {
-enum Kind { latch, selector, stickY, stickX, dial, momentary, page, fixed };
+enum Kind { latch, toggle, selector, stickY, stickX, springToggle, springLever, dial, momentary, page, fixed };
 struct Control {
   const char *key, *name, *help;
   Kind kind;
@@ -9,16 +9,16 @@ struct Control {
 };
 inline constexpr Control controls[] = {
     {"stop", "Emergency Stop", "Clic para pulsar o liberar la parada local.", latch, 7},
-    {"dc", "DC Lights", "Enciende o apaga las luces DC en el panel.", latch, 9},
+    {"dc", "DC Lights", "Clic o arrastre hacia ON / OFF.", toggle, 9},
     {"speed", "Aerial Speed", "Clic para avanzar. Clic derecho para retroceder.", selector, 17},
-    {"ladder", "Ladder Illumination", "Enciende o apaga la iluminacion de la escala.", latch, 9},
-    {"hydraulic", "Emergency Hydraulic Power", "Activa o desactiva el indicador local de respaldo.", latch, 9},
-    {"pattern", "Nozzle Control / Patron", "Mantener y arrastrar: niebla / chorro recto.", stickY, 17},
-    {"monitorTurn", "Nozzle Control / Giro", "Mantener y arrastrar: izquierda / derecha.", stickY, 17},
-    {"monitorLift", "Nozzle Control / Elevacion", "Mantener y arrastrar: subir / bajar.", stickY, 17},
-    {"extend", "Joystick / Extension", "Mantener y arrastrar: extender / retraer.", stickY, 25},
-    {"turn", "Joystick / Giro", "Mantener y arrastrar: izquierda / derecha.", stickX, 25},
-    {"lift", "Joystick / Elevacion", "Mantener y arrastrar: subir / bajar.", stickY, 25},
+    {"ladder", "Ladder Illumination", "Clic o arrastre hacia ON / OFF.", toggle, 9},
+    {"hydraulic", "Emergency Hydraulic Power", "Mantener pulsado para activar el respaldo local.", springToggle, 9},
+    {"pattern", "Nozzle Control / Patron", "Mantener y arrastrar: chorro recto arriba, niebla abajo.", springLever, 17},
+    {"monitorTurn", "Nozzle Control / Giro", "Mantener y arrastrar: derecha arriba, izquierda abajo.", springLever, 17},
+    {"monitorLift", "Nozzle Control / Elevacion", "Mantener y arrastrar: bajar arriba, subir abajo.", springLever, 17},
+    {"extend", "Joystick / Extension", "Mantener y arrastrar: extender / retraer.", stickY, 65},
+    {"turn", "Joystick / Giro", "Mantener y arrastrar: izquierda / derecha.", stickX, 65},
+    {"lift", "Joystick / Elevacion", "Mantener y arrastrar: bajar arriba, subir abajo.", stickY, 65},
     {"page1", "Pantalla / Posicion", "Abre la pagina de posicion.", page, 7},
     {"page2", "Pantalla / Escala", "Abre la pagina de mandos de la escala.", page, 7},
     {"page3", "Pantalla / Monitor", "Abre la pagina de mandos del monitor.", page, 7},
@@ -28,6 +28,12 @@ inline constexpr Control controls[] = {
     {"talk", "Talk", "Mantener pulsado para activar el indicador local de voz.", momentary, 7},
     {"speaker", "Altavoz", "Salida del intercomunicador de la consola.", fixed, 0},
 };
+inline bool centered(Kind kind) {
+  return kind == stickX || kind == stickY || kind == springLever;
+}
+inline bool heldOnly(Kind kind) {
+  return kind == springToggle || kind == momentary || kind == page;
+}
 inline constexpr int speed = 2, firstPage = 11, volume = 16, talk = 17;
 inline constexpr const char *speedNames[] = {"SLOW", "NORMAL", "FAST"};
 using Rect = std::array<float, 4>;
@@ -74,7 +80,7 @@ inline bool load() {
         return box[0] >= 0 && box[1] >= 0 && box[0] < box[2] && box[1] < box[3] &&
                box[2] <= width && box[3] <= height;
       };
-      if (config.at("width") != width || config.at("height") != height)
+      if (config.at("schema") != 2 || config.at("width") != width || config.at("height") != height)
         throw std::runtime_error("Tiller panel dimensions");
       panel->lcd = config.at("lcd").get<decltype(panel->lcd)>();
       for (auto point : panel->lcd)
@@ -119,12 +125,12 @@ struct Session {
   std::array<float, std::size(controls)> target{}, pose{};
   float zoom = 1, zoomGoal = 1, x = 0, y = 0, goalX = 0, goalY = 0, fade = 0, fit = 0;
   ImVec2 start{};
-  float startValue = 0;
+  float startValue = 0, dragTravel = 1;
   bool panning = false;
   int held = -1, pageIndex = 0, speedIndex = 1;
   Session() {
     for (unsigned i = 0; i < std::size(controls); ++i)
-      if (controls[i].kind == stickY || controls[i].kind == stickX)
+      if (centered(controls[i].kind))
         target[i] = .5f;
     target[speed] = target[volume] = .5f;
     pose = target;
@@ -144,9 +150,9 @@ inline void close() {
   ui.held = -1;
   ui.panning = false;
   for (unsigned i = 0; i < std::size(controls); ++i) {
-    if (controls[i].kind == stickX || controls[i].kind == stickY)
+    if (centered(controls[i].kind))
       ui.target[i] = .5f;
-    if (controls[i].kind == momentary || controls[i].kind == page)
+    if (heldOnly(controls[i].kind))
       ui.target[i] = 0;
   }
 }
@@ -175,10 +181,10 @@ inline void display(ImDrawList &draw, Point point) {
   case 0: rows = {"ELEVACION       --", "EXTENSION       --", "ROTACION         --"}; break;
   case 1: rows = {S("EXTENSION   ") + axis(ui.target[8],"RETRAER","EXTENDER"),
                   S("GIRO             ") + axis(ui.target[9],"IZQUIERDA","DERECHA"),
-                  S("ELEVACION   ") + axis(ui.target[10],"BAJAR","SUBIR")}; break;
-  case 2: rows = {S("PATRON        ") + axis(ui.target[5],"CHORRO","NIEBLA"),
-                  S("GIRO             ") + axis(ui.target[6],"DERECHA","IZQUIERDA"),
-                  S("ELEVACION   ") + axis(ui.target[7],"BAJAR","SUBIR")}; break;
+                  S("ELEVACION   ") + axis(ui.target[10],"SUBIR","BAJAR")}; break;
+  case 2: rows = {S("PATRON        ") + axis(ui.target[5],"NIEBLA","CHORRO"),
+                  S("GIRO             ") + axis(ui.target[6],"IZQUIERDA","DERECHA"),
+                  S("ELEVACION   ") + axis(ui.target[7],"SUBIR","BAJAR")}; break;
   case 3: rows = {"VOLUMEN " + std::to_string(int(ui.target[volume] * 100 + .5f)) + "%",
                   S("TALK   ") + status(ui.target[talk]), "INTERCOM LOCAL"}; break;
   default: rows = {S("PARADA      ") + status(ui.target[0]), S("LUCES DC  ") + status(ui.target[1]),
@@ -226,10 +232,30 @@ inline void draw(bool live) {
                       (screen.y-height*scale)*.5f+ui.y+(1-ui.fade)*12};
   const auto point = [&](ImVec2 p) { return ImVec2(offset.x+p.x*scale,offset.y+p.y*scale); };
   const ImVec2 local{(mouse.x-offset.x)/scale,(mouse.y-offset.y)/scale};
+  const float settingsScale = std::clamp(screen.y/900.f,.75f,1.4f);
+  const auto settingRect = [&](float left, float right) {
+    return Rect{left*settingsScale, 12*settingsScale, right*settingsScale, 46*settingsScale};
+  };
+  const auto background = settingRect(12,150);
+  const auto opacity = settingRect(156,310);
+  const auto inside = [&](Rect box) {
+    return mouse.x >= box[0] && mouse.x <= box[2] && mouse.y >= box[1] && mouse.y <= box[3];
+  };
+  const bool overSettings = inside(background) || (!panelBackground && inside(opacity));
+  if (live && ui.held < 0 && !ui.panning && I::IsMouseClicked(0)) {
+    if (inside(background)) {
+      panelBackground = !panelBackground;
+      savePanelSetting("Background",panelBackground);
+    } else if (!panelBackground && inside(opacity)) {
+      panelDimming = std::lround(100*(mouse.x-opacity[0])/(opacity[2]-opacity[0]));
+      savePanelSetting("Dimming",panelDimming);
+    }
+  }
   int hovered = -1;
-  if (live && !ui.panning)
+  if (live && !ui.panning && !overSettings)
     for (unsigned i = 0; i < std::size(controls); ++i) {
-      const auto &hit = assets->sprites[i].hit;
+      const auto &sprite = assets->sprites[i];
+      const auto &hit = centered(controls[i].kind) && controls[i].kind != springLever ? sprite.rect : sprite.hit;
       if (local.x >= hit[0] && local.x <= hit[2] && local.y >= hit[1] && local.y <= hit[3])
         hovered = int(i);
     }
@@ -239,13 +265,17 @@ inline void draw(bool live) {
     if (left && kind == latch)
       ui.target[hovered] = 1 - ui.target[hovered];
     if (kind == selector && (left || I::IsMouseClicked(1))) {
-      ui.speedIndex = (ui.speedIndex + (left ? 1 : 2)) % 3;
+      ui.speedIndex = std::clamp(ui.speedIndex + (left ? 1 : -1),0,2);
       ui.target[speed] = ui.speedIndex * .5f;
     }
-    if (left && (kind == stickX || kind == stickY || kind == dial || kind == momentary || kind == page)) {
+    if (left && (centered(kind) || heldOnly(kind) || kind == dial || kind == toggle || kind == selector)) {
+      if (kind == toggle)
+        ui.target[hovered] = 1 - ui.target[hovered];
       ui.held = hovered;
       ui.start = mouse;
       ui.startValue = ui.target[hovered];
+      // Capture the scale at press time so eased zoom and pan cannot move a held control.
+      ui.dragTravel = (kind == springLever ? 32.f : 102.f) * scale;
       if (kind == page)
         ui.pageIndex = hovered - firstPage;
     }
@@ -253,19 +283,29 @@ inline void draw(bool live) {
   if (ui.held >= 0) {
     const auto kind = controls[ui.held].kind;
     const bool down = live && I::IsMouseDown(0);
-    const float travel = std::max(30.f, 102.f * scale);
+    const float travel = ui.dragTravel;
+    const float delta = kind == stickX ? mouse.x-ui.start.x : ui.start.y-mouse.y;
     auto &target = ui.target[ui.held];
-    if (kind == stickX || kind == stickY)
-      target = down ? std::clamp(.5f + (kind == stickX ? mouse.x-ui.start.x : ui.start.y-mouse.y) / travel,0.f,1.f) : .5f;
+    if (centered(kind)) {
+      const float position = std::clamp(.5f + delta / travel,0.f,1.f);
+      target = !down ? .5f : kind == springLever ? std::round(position*2)*.5f : position;
+    }
     if (kind == dial && down)
-      target = std::clamp(ui.startValue+(ui.start.y-mouse.y)/(travel*2),0.f,1.f);
-    if (kind == momentary || kind == page)
+      target = std::clamp(ui.startValue+delta/(travel*2),0.f,1.f);
+    if (kind == toggle && down && std::abs(delta) > travel*.13f)
+      target = delta > 0 ? 1.f : 0.f;
+    if (kind == selector && down && std::abs(delta) > travel*.13f) {
+      ui.speedIndex = std::clamp(int(std::lround(ui.startValue*2 + delta/(travel*.28f))),0,2);
+      target = ui.speedIndex*.5f;
+    }
+    if (heldOnly(kind))
       target = down ? 1.f : 0.f;
     if (!down)
       ui.held = -1;
   }
   auto &list = *I::GetForegroundDrawList();
-  list.AddRectFilled({0,0},screen,panelColor(0,0,0,ui.fade));
+  list.AddRectFilled({0,0},screen,panelBackground ? panelColor(0,0,0,ui.fade) :
+                      panelColor(7,10,13,panelDimming*.01f*ui.fade));
   const auto image = [&](const PanelImage &sprite, Rect rect) {
     list.AddImage((ImTextureID)(intptr_t)sprite.texture,point({rect[0],rect[1]}),point({rect[2],rect[3]}),
                   {0,0},{1,1},panelColor(255,255,255,ui.fade));
@@ -280,6 +320,17 @@ inline void draw(bool live) {
     const auto frame = std::lround(ui.pose[i] * (sprite.frames.size()-1));
     image(sprite.frames[frame],sprite.rect);
   }
+  const auto setting = [&](Rect box, const S &label, float fill) {
+    const ImVec2 a{box[0],box[1]}, b{box[2],box[3]};
+    list.AddRectFilled(a,b,panelColor(14,22,29,.86f*ui.fade),5);
+    if (fill > 0)
+      list.AddRectFilled({a.x,b.y-3},{a.x+(b.x-a.x)*fill,b.y},panelColor(164,217,234,ui.fade));
+    panelText(list,panelMedium,14*settingsScale,{a.x+9*settingsScale,a.y+8*settingsScale},
+              panelColor(236,243,244,ui.fade),label);
+  };
+  setting(background,panelBackground ? "Fondo negro" : "Fondo del juego",0);
+  if (!panelBackground)
+    setting(opacity,"Opacidad " + std::to_string(panelDimming) + "%",panelDimming*.01f);
   const int focus = ui.held >= 0 ? ui.held : hovered;
   if (focus >= 0) {
     const auto &hit = assets->sprites[focus].hit;

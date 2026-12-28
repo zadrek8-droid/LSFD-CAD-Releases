@@ -1,3 +1,9 @@
+## LSFD CAD V1.1.2
+
+- Fondo negro o entorno visible con la opacidad de `[Apparatus]`, transiciones suaves y ajuste desde la consola.
+- Atlas original Modern Silver de 1024 ? 1024, capas fijas y m?viles separadas, y 65 poses por joystick.
+- Interruptores de palanca con posiciones mantenidas o moment?neas seg?n el mando. [Controles, recursos y verificaciones](docs/release-v1.1.2.md).
+
 ## LSFD CAD V1.1.1
 
 - Corrige el acceso al panel en el Firela original de Apparatus base y agrega un diagnostico local opcional. [Detalles y mediciones](docs/release-v1.1.1.md).

@@ -282,6 +282,42 @@ int main(int argc, char **argv) {
     frame();
     assert(tiller::ui.target[8] == .5f && tiller::ui.pose[8] < deflected && tiller::ui.pose[8] > .5f);
 
+    // Sample an intermediate input at two zoom levels, then close while held.
+    const auto intermediate = [&](float zoom) {
+      tiller::ui = tiller::Session{};
+      tiller::ui.fade = 1;
+      tiller::ui.zoom = tiller::ui.zoomGoal = zoom;
+      const auto center = mouseAt(8);
+      const ImVec2 stick{800+(center.x-800)*zoom,450+(center.y-450)*zoom};
+      io.AddMousePosEvent(stick.x,stick.y);
+      io.AddMouseButtonEvent(0,true);
+      frame();
+      assert(tiller::ui.held == 8);
+      io.AddMousePosEvent(stick.x,stick.y-tiller::ui.dragTravel*.25f);
+      frame();
+      const float position = tiller::ui.target[8];
+      assert(std::abs(position-.75f) < .02f);
+      tiller::close();
+      assert(tiller::ui.held == -1 && tiller::ui.target[8] == .5f);
+      io.AddMouseButtonEvent(0,false);
+      frame();
+      return position;
+    };
+    assert(std::abs(intermediate(1.f)-intermediate(1.5f)) < .02f);
+    tiller::ui = tiller::Session{};
+    tiller::ui.fade = 1;
+    click(1);
+    assert(tiller::ui.target[1] == 1);
+    const auto power = mouseAt(4);
+    io.AddMousePosEvent(power.x,power.y);
+    io.AddMouseButtonEvent(0,true);
+    frame();
+    assert(tiller::ui.target[4] == 1);
+    io.AddMouseButtonEvent(0,false);
+    frame();
+    assert(tiller::ui.target[4] == 0 && tiller::ui.target[1] == 1);
+
+
   }
   for (int view = 0; view < (hasTiller ? 39 : 36); ++view) {
     I::GetIO().DisplaySize = {1600,900};
