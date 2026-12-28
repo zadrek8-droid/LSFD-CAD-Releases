@@ -268,31 +268,32 @@ inline ImU32 panelColor(int r, int g, int b, float alpha) {
 inline void resetHold() {
   promptFade = promptProgress = 0;
 }
-inline void drawPrompt(bool visible, float progress, bool aerial = false) {
+inline void drawPrompt(bool visible, float progress, bool aerial = false, const char *action = nullptr, const char *hint = nullptr, char promptKey = 0) {
   const float dt = frameSeconds();
   promptFade = pumpPanel::approach(promptFade, visible ? 1.f : 0.f, dt, 19.f);
-  promptProgress = progress > 0 ? progress : pumpPanel::approach(promptProgress, 0, dt, 19.f);
+  promptProgress = action || progress > 0 ? progress : pumpPanel::approach(promptProgress, 0, dt, 19.f);
   if (promptFade < .01f)
     return;
   const auto screen = I::GetIO().DisplaySize;
   const float s = std::min(screen.x / 1280.f, screen.y / 720.f);
   const ImVec2 center(screen.x * .5f, screen.y * hudHeight * .01f + (1-promptFade)*8*s);
   auto *draw = I::GetForegroundDrawList();
-  const auto at = [&](float x, float y) { return ImVec2(center.x+x*s, center.y+y*s); };
-  draw->AddRectFilled(at(-132,-29), at(132,29), panelColor(13,16,20,.88f*promptFade), 11*s);
+  const float extra = action ? 30.f : 0.f;
+  const auto at = [&](float x, float y) { return ImVec2(center.x+(x-extra)*s, center.y+y*s); };
+  draw->AddRectFilled(at(-132,-29), at(132+2*extra,29), panelColor(13,16,20,.88f*promptFade), 11*s);
   const auto circle = at(-102,0);
   draw->AddCircle(circle, 16*s, panelColor(180,188,200,.31f*promptFade), 48, 1.7f*s);
   if (promptProgress > .004f) {
     draw->PathArcTo(circle, 16*s, -1.570796f, -1.570796f+6.283185f*promptProgress, 48);
     draw->PathStroke(panelColor(240,244,249,promptFade), 0, 2.f*s);
   }
-  const char key[] = {aerial ? 'E' : char(interaction), 0};
+  const char key[] = {promptKey ? promptKey : aerial ? 'E' : char(interaction), 0};
   const auto glyph = panelSemiBold->CalcTextSizeA(16*s, FLT_MAX, 0, key);
   draw->AddText(panelSemiBold, 16*s, {circle.x-glyph.x*.5f,circle.y-glyph.y*.5f},
                 panelColor(249,250,252,promptFade), key);
-  draw->AddText(panelSemiBold, 15*s, at(-75,-17), panelColor(249,250,252,promptFade), aerial ? "OPERAR AEROESCALA" : "OPERAR BOMBA");
+  draw->AddText(panelSemiBold, 15*s, at(-75,-17), panelColor(249,250,252,promptFade), action ? action : aerial ? "OPERAR AEROESCALA" : "OPERAR BOMBA");
   draw->AddText(panelMedium, 12*s, at(-75,3), panelColor(196,204,215,promptFade),
-                aerial ? "Mant\xC3\xA9n pulsado E para interactuar." : "Mant\xC3\xA9n pulsado para interactuar");
+                hint ? hint : aerial ? "Mant\xC3\xA9n pulsado E para interactuar." : "Mant\xC3\xA9n pulsado para interactuar");
 }
 
 

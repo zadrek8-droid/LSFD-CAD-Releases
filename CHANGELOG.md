@@ -1,3 +1,9 @@
+## LSFD CAD V1.3
+
+- Estabilizadores locales del Tiller 544 con despliegue y retracción por R, pausa al soltar y progreso físico en el HUD.
+- Bloqueo de los mandos de la aeroescala hasta el despliegue completo y de la retracción hasta el regreso a reposo.
+- Nuevo rig y tres vistas de Blender. [Uso, geometría y verificaciones](docs/release-v1.3.md).
+
 ## LSFD CAD V1.2.1
 
 - Retorno gradual de la extensi?n, el giro y la elevaci?n mediante doble clic, con secuencia de retracci?n y alineaci?n.

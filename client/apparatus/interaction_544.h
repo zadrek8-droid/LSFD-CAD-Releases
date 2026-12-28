@@ -7,7 +7,8 @@ struct Frames {
   BYTE *turntable = nullptr, *base = nullptr, *console = nullptr, *stick = nullptr;
   BYTE *donorTurn = nullptr, *donorBase = nullptr, *donorConsole = nullptr;
   BYTE *donorBoom = nullptr, *donorLadder = nullptr, *kingpin = nullptr;
-  std::array<BYTE *,4> aerial{};
+  std::array<BYTE *,4> aerial{}, outriggers{};
+  BYTE *outriggerBase = nullptr;
   BYTE *middleMesh = nullptr, *tipMesh = nullptr;
 };
 struct Profile {
@@ -26,6 +27,9 @@ struct Vehicle {
   aerial544::Motion motion;
   std::array<Matrix,4> rest{};
   Vec openedFoot{};
+  outrigger544::Motion outriggers;
+  std::array<Matrix,4> outriggerRest{};
+  bool poweredOutriggers = false, moving = false;
   bool poweredAerial = false;
   const char *reason = nullptr;
 };
@@ -35,6 +39,11 @@ inline BYTE *__cdecl findFrames(BYTE *frame, void *context) {
   auto &frames = *static_cast<Frames *>(context);
   const auto name = reinterpret_cast<char *(__cdecl *)(void *)>(0x72FB30)(frame);
   if (name) {
+    if (!strcmp(name,"outrigger_base")) frames.outriggerBase = frame;
+    if (!strcmp(name,"outrigger_slide_l")) frames.outriggers[0] = frame;
+    if (!strcmp(name,"outrigger_slide_r")) frames.outriggers[1] = frame;
+    if (!strcmp(name,"outrigger_jack_l")) frames.outriggers[2] = frame;
+    if (!strcmp(name,"outrigger_jack_r")) frames.outriggers[3] = frame;
     if (!strcmp(name,"cad_turn")) frames.turntable = frame;
     if (!strcmp(name,"cad_base")) frames.base = frame;
     if (!strcmp(name,"cad_console")) frames.console = frame;
@@ -177,6 +186,14 @@ inline void scanNearby(Vec pedestrian) {
       vehicle.generation = slot;
       findFrames(root,&vehicle.frames);
       vehicle.profile = matchProfile(vehicle.frames,root);
+      const auto &f = vehicle.frames.outriggers;
+      auto base = vehicle.frames.outriggerBase;
+      vehicle.poweredOutriggers = base && f[0] && f[1] && f[2] && f[3] &&
+          at<BYTE *>(f[0],4) == base && at<BYTE *>(f[1],4) == base &&
+          at<BYTE *>(f[2],4) == f[0] && at<BYTE *>(f[3],4) == f[1];
+      if (vehicle.poweredOutriggers)
+        for (unsigned i = 0; i < f.size(); ++i)
+          vehicle.outriggerRest[i] = at<Matrix>(f[i],16);
       vehicle.poweredAerial = matchesAerial(vehicle.frames);
       if (vehicle.poweredAerial)
         for (unsigned axis = 0; axis < vehicle.rest.size(); ++axis)
@@ -185,6 +202,8 @@ inline void scanNearby(Vec pedestrian) {
     vehicle.seen = true;
     vehicle.model = at<short>(car,0x22);
     vehicle.world = vehicle.platform = *world;
+    const auto speed = at<Vec>(car,0x44);
+    vehicle.moving = !(dot(speed,speed) <= .000001f);
     if (!nearby)
       vehicle.reason = "Vehiculo fuera de alcance";
     else if (!vehicle.profile.name)
@@ -193,10 +212,8 @@ inline void scanNearby(Vec pedestrian) {
       vehicle.reason = "Cadena de matrices de cad_turn invalida";
     else if (!(at<float>(car,0x4C0) > 0))
       vehicle.reason = "Vehiculo sin salud";
-    else {
-      const auto speed = at<Vec>(car,0x44);
+    else
       vehicle.reason = dot(speed,speed) <= .0025f ? nullptr : "Vehiculo en movimiento";
-    }
   }
   for (auto it = vehicles.begin(); it != vehicles.end();) {
     if (!it->second.seen)

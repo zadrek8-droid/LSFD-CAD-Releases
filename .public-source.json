@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "41cc5b7598459bec454528a5b36fda55e041d347",
+  "sourceCommit": "30c281bb26c891d7659a121a0f99dfc413e54982",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -21,6 +21,7 @@
     "client/apparatus/interaction_544.h",
     "client/apparatus/label_projection_407.inc",
     "client/apparatus/label_readability_407.h",
+    "client/apparatus/outrigger_544.h",
     "client/apparatus/panel_407.h",
     "client/apparatus/panel_544.h",
     "client/apparatus/panel_math.h",
@@ -114,6 +115,7 @@
     "docs/release-v1.1.3.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
+    "docs/release-v1.3.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -127,6 +129,7 @@
     "scripts/vehicle/apparatus/base.py",
     "scripts/vehicle/apparatus/controls_407.json",
     "scripts/vehicle/apparatus/export_led_407.py",
+    "scripts/vehicle/apparatus/export_outriggers_544.py",
     "scripts/vehicle/apparatus/groups.py",
     "scripts/vehicle/apparatus/islands.py",
     "scripts/vehicle/apparatus/led_mesh_407.py",
@@ -141,6 +144,7 @@
     "scripts/vehicle/apparatus/render_544.py",
     "scripts/vehicle/apparatus/render_original_ink_407.py",
     "scripts/vehicle/apparatus/rig.py",
+    "scripts/vehicle/apparatus/rig_outriggers_544.py",
     "scripts/vehicle/apparatus/rw.py",
     "scripts/vehicle/apparatus/scout2.mjs",
     "scripts/vehicle/apparatus/truck.py",

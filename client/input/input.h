@@ -246,6 +246,7 @@ bool radioHeld() {
          (qa ? radioSim : radioPhysicalHeld);
 }
 bool held = false, firstOpen = false;
+std::atomic_bool outriggerAvailable{false}, outriggerHeld{false};
 std::atomic_bool togglePending{false}, lostFocus{false};
 BYTE *owner = nullptr;
 int testModifiers = 0;
@@ -492,6 +493,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     held = false;
     radioPhysicalHeld = false;
     lostFocus = true;
+    outriggerHeld = false;
+    outriggerAvailable = false;
     togglePending = false;
     radioTogglePending = false;
     mdtKeyHeld = false;
@@ -501,6 +504,16 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   }
   const bool down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN,
              up = m == WM_KEYUP || m == WM_SYSKEYUP;
+  if (w == 'R' && up && outriggerHeld.exchange(false))
+    return 0;
+  if (!qa && w == 'R' && down && outriggerAvailable && foreground() && !safe) {
+    SampFocus focus;
+    if (focus.sample() && !focus.busy && focus.mode == 0 &&
+        (!(l & (1L << 30)) || outriggerHeld)) {
+      outriggerHeld = true;
+      return 0;
+    }
+  }
   const bool interactionKey = w == radioKey ||
       (radioKey == VK_OEM_102 && w == VK_OEM_COMMA &&
        (GetKeyState(VK_SHIFT) & 0x8000));
@@ -623,6 +636,19 @@ LRESULT CALLBACK captureQueue(int code, WPARAM action, LPARAM data) {
         msg.message = WM_NULL;
         msg.wParam = msg.lParam = 0;
         return CallNextHookEx(cadQueueHook, code, action, data);
+      }
+      if (!captured && !qa && key == 'R' &&
+          ((down && outriggerAvailable) || (!down && outriggerHeld))) {
+        // Route before TranslateMessage so a consumed R cannot emit WM_CHAR.
+        SampFocus focus;
+        if (msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP ||
+            (down && foreground() && !safe && focus.sample() && !focus.busy &&
+             focus.mode == 0 && (!(msg.lParam & (1L << 30)) || outriggerHeld))) {
+          proc(msg.hwnd, msg.message, msg.wParam, msg.lParam);
+          msg.message = WM_NULL;
+          msg.wParam = msg.lParam = 0;
+          return CallNextHookEx(cadQueueHook, code, action, data);
+        }
       }
       const bool shortcutDown = down && key == unsigned(shortcut.key) &&
         ((GetKeyState(VK_CONTROL) < 0 ? 1 : 0) |

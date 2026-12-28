@@ -210,6 +210,7 @@ struct Positions {
 };
 
 struct Session : Positions {
+  ULONGLONG interlockUntil = 0;
   std::array<float, std::size(controls)> pose{};
   std::array<ImVec2, 3> stickPose{};
   float zoom = 1, zoomGoal = 1, x = 0, y = 0, goalX = 0, goalY = 0, fade = 0, fit = 0;
@@ -521,8 +522,18 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     if (io.AppFocusLost)
       stopCommands();
     motion.movement = {};
-    if (!io.AppFocusLost)
+    const bool stabilized = vehicle->poweredOutriggers && vehicle->outriggers.deployed();
+    if (!stabilized) {
+      if (manualAxis >= 0 ||
+          std::any_of(ui.automatic.requested.begin(),ui.automatic.requested.end(),
+                      [](bool pending) { return pending; }))
+        ui.interlockUntil = GetTickCount64() + 1600;
+      ui.automatic.requested = {};
+    }
+    if (!io.AppFocusLost && stabilized) {
+      ui.interlockUntil = 0;
       ui.automatic.step(motion,command,manualAxis,io.DeltaTime,ui.speedIndex,ui.target[0] > .5f);
+    }
     if (motion.movement[0] || motion.movement[1] || motion.movement[2]) {
       const auto transforms = aerial544::pose(vehicle->rest,motion);
       for (unsigned i = 0; i < transforms.size(); ++i) {
@@ -611,6 +622,77 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     list.AddText(panelMedium,12*fontScale,{a.x+12*fontScale,a.y+32*fontScale},
                  panelColor(205,217,226,ui.fade),controls[focus].help,nullptr,w-24*fontScale);
   }
+  if (live && GetTickCount64() < ui.interlockUntil)
+    drawPrompt(true,0,true,"AEROESCALA BLOQUEADA","Despliega los estabilizadores.",'!');
+}
+
+inline bool tickOutriggers(Vec player) {
+  auto *selected = static_cast<Vehicle *>(nullptr);
+  float best = 100.f;
+  for (auto &[car, vehicle] : vehicles) {
+    if (vehicle.model != 544 || !vehicle.poweredOutriggers)
+      continue;
+    Matrix base = vehicle.world;
+    if (!platformWorld(vehicle.frames.outriggerBase, vehicle.root, base))
+      continue;
+    for (unsigned side = 0; side < 2; ++side) {
+      const Vec delta = localOffset(base, player) - vehicle.outriggerRest[side].position;
+      const float outward = (side ? delta.x : -delta.x);
+      const float distance = dot(delta, delta);
+      if (outward >= .12f && outward <= 1.65f && std::abs(delta.y) <= .68f &&
+          std::abs(delta.z) <= 1.25f && distance < best) {
+        selected = &vehicle;
+        best = distance;
+      }
+    }
+  }
+  SampFocus focus;
+  if (!selected || !panelSemiBold || !panelMedium || safe || !focus.sample() || focus.busy || focus.mode != 0) {
+    outriggerAvailable = false;
+    outriggerHeld = false;
+    return false;
+  }
+  auto &vehicle = *selected;
+  auto &rig = vehicle.outriggers;
+  const bool retract = rig.retract();
+  const char *blocked = nullptr;
+  if (!retract && vehicle.moving)
+    blocked = "Detén el vehículo para desplegar.";
+  const auto &ladder = vehicle.motion;
+  if (retract && (ladder.rotation != 0 || ladder.elevation != 0 || ladder.extension != 0))
+    blocked = "Devuelve la aeroescala a reposo.";
+  const char *action = rig.partial()
+      ? (retract ? "CONTINUAR RETRACCIÓN" : "CONTINUAR DESPLIEGUE")
+      : (retract ? "RETRAER ESTABILIZADORES" : "DESPLEGAR ESTABILIZADORES");
+  static BYTE *lastClump = nullptr;
+  static BYTE lastGeneration = 0;
+  static bool completed = false;
+  const bool held = outriggerHeld && (GetAsyncKeyState('R') & 0x8000);
+  if (!held)
+    completed = false;
+  if (lastClump != vehicle.clump || lastGeneration != vehicle.generation)
+    outriggerHeld = false;
+  lastClump = vehicle.clump;
+  lastGeneration = vehicle.generation;
+  outriggerAvailable = !blocked;
+  if (blocked)
+    outriggerHeld = false;
+  if (!blocked && held && outriggerHeld && !completed && rig.step(I::GetIO().DeltaTime)) {
+    const auto &frames = vehicle.frames.outriggers;
+    for (unsigned i = 0; i < frames.size(); ++i) {
+      auto &matrix = at<Matrix>(frames[i],16);
+      matrix = vehicle.outriggerRest[i];
+      matrix.position = matrix.position + (i < 2
+          ? matrix.right * (i == 0 ? -rig.slide() : rig.slide())
+          : matrix.up * -rig.jack());
+      matrix.flags &= ~0x20000u;
+    }
+    reinterpret_cast<void (__cdecl *)(void *)>(0x7F0910)(vehicle.frames.outriggerBase);
+    completed = !rig.partial();
+  }
+  drawPrompt(true, completed ? 1.f : rig.progress(), true, action,
+             blocked ? blocked : "Mantén pulsado R para mover.", 'R');
+  return true;
 }
 
 inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
@@ -623,6 +705,8 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
   if (!key)
     waitForKeyUp = false;
   if (panelState != PanelState::Closed) {
+    outriggerAvailable = false;
+    outriggerHeld = false;
     const auto it = vehicles.find(opened);
     const auto identity = retained.find(opened);
     const bool valid = onFoot && it != vehicles.end() && identity != retained.end() &&
@@ -669,6 +753,8 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
   if (ui.fade >= .01f)
     draw(false);
   if (!onFoot) {
+    outriggerAvailable = false;
+    outriggerHeld = false;
     hold = nullptr;
     return false;
   }
@@ -705,8 +791,10 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
     diagnostics(nearest,player,blocked);
   if (!candidate || blocked) {
     hold = nullptr;
-    return false;
+    return tickOutriggers(player);
   }
+  outriggerAvailable = false;
+  outriggerHeld = false;
   const auto clump = vehicles.at(candidate).clump;
   const bool pressed = key && !waitForKeyUp;
   if (!pressed || hold != candidate || holdClump != clump) {

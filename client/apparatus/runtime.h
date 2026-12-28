@@ -1,6 +1,7 @@
 #pragma once
 #include "picking.h"
 #include "aerial_544.h"
+#include "outrigger_544.h"
 namespace apparatusCad {
 using namespace mdt;
 struct Component {
@@ -366,6 +367,8 @@ inline void tick() {
       return;
     }
   } else {
+    outriggerAvailable = false;
+    outriggerHeld = false;
     tiller::close();
     if (!sampConnected())
       tiller::vehicles.clear();

@@ -26,7 +26,7 @@ if (Test-Path -LiteralPath $client) {
   throw "Build the distribution in a clean worktree without an existing Mod Loader package."
 }
 $asi = Join-Path $repo 'build/github/LSFD_CAD.asi'
-$versionMatch = Select-String -LiteralPath "$repo/client/version.h" -Pattern '^#define CAD_VERSION_STRING "(\d+\.\d+\.\d+(?:\.\d+)?)"'
+$versionMatch = Select-String -LiteralPath "$repo/client/version.h" -Pattern '^#define CAD_VERSION_STRING "(\d+\.\d+(?:\.\d+){0,2})"'
 if (!$versionMatch) { throw "Cannot determine the CAD source version." }
 $version = $versionMatch.Matches[0].Groups[1].Value
 if ((Get-Item -LiteralPath $asi).VersionInfo.ProductVersion -ne $version) {

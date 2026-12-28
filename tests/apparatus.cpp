@@ -1,6 +1,7 @@
 #include "../client/apparatus/picking.h"
 #include "../client/apparatus/panel_math.h"
 #include "../client/apparatus/aerial_544.h"
+#include "../client/apparatus/outrigger_544.h"
 #include <array>
 #include <cassert>
 static void checkAerialMotion() {
@@ -80,7 +81,36 @@ static void checkAerialReturn() {
   assert(motion.rotation == 15.f && !automatic.requested[1]);
 }
 
+static void checkOutriggers() {
+  using namespace outrigger544;
+  Motion coarse, fine, other;
+  for (int i = 0; i < 30; ++i)
+    coarse.step(1.f/30);
+  for (int i = 0; i < 120; ++i)
+    fine.step(1.f/120);
+  assert(coarse.partial() && !coarse.retract() && coarse.jack() == 0);
+  assert(std::abs(coarse.slide() - fine.slide()) < .0001f);
+  assert(other.distance == 0);
+
+  while (!coarse.deployed())
+    coarse.step(1.f/60);
+  assert(coarse.slide() == slideTravel && std::abs(coarse.jack() - jackTravel) < .0001f);
+
+  coarse.step(1.f/60);
+  assert(coarse.partial() && coarse.retract() && coarse.slide() == slideTravel);
+  const float progress = coarse.progress();
+  assert(progress > 0 && progress < 1);
+  const auto paused = coarse;
+  assert(paused.retract() && paused.progress() == progress);
+  while (coarse.distance > 0) {
+    coarse.step(1.f/60);
+    assert(coarse.slide() == slideTravel || coarse.jack() == 0);
+  }
+  assert(!coarse.retract() && coarse.slide() == 0 && coarse.jack() == 0);
+}
+
 int main() {
+  checkOutriggers();
   checkAerialMotion();
   checkAerialReturn();
   using namespace apparatusCad;
