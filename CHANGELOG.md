@@ -1,3 +1,8 @@
+## LSFD CAD V1.2.1
+
+- Retorno gradual de la extensi?n, el giro y la elevaci?n mediante doble clic, con secuencia de retracci?n y alineaci?n.
+- Minimizaci?n y restauraci?n del panel con E, conservando la sesi?n y usando la c?mara normal del juego.
+
 ## LSFD CAD V1.2
 
 - Aeroescala local del Tiller con giro, elevación y extensión telescópica proporcional.

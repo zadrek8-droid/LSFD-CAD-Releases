@@ -17,9 +17,9 @@ inline constexpr Control controls[] = {
     {"pattern", "Nozzle Control / Patron", "Clic o arrastre vertical: STREAM arriba, FOG abajo.", detent, 17},
     {"monitorTurn", "Nozzle Control / Giro", "Clic o arrastre vertical: RIGHT arriba, LEFT abajo.", detent, 17},
     {"monitorLift", "Nozzle Control / Elevacion", "Clic o arrastre vertical: LOWER arriba, RAISE abajo.", detent, 17},
-    {"extend", "Joystick / Extension", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
-    {"turn", "Joystick / Giro", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
-    {"lift", "Joystick / Elevacion", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
+    {"extend", "Joystick / Extension", "Arrastra en cualquier direccion. Doble clic para retornar.", joystick, grid*grid},
+    {"turn", "Joystick / Giro", "Arrastra en cualquier direccion. Doble clic para retornar.", joystick, grid*grid},
+    {"lift", "Joystick / Elevacion", "Arrastra en cualquier direccion. Doble clic para retornar. Alinea primero la plataforma.", joystick, grid*grid},
     {"page1", "Pantalla / Extension", "Muestra la longitud y extension de la escala.", page, 7},
     {"page2", "Pantalla / Giro", "Muestra el angulo de giro de la plataforma.", page, 7},
     {"page3", "Pantalla / Elevacion", "Muestra el angulo de elevacion de la escala.", page, 7},
@@ -215,8 +215,9 @@ struct Session : Positions {
   float zoom = 1, zoomGoal = 1, x = 0, y = 0, goalX = 0, goalY = 0, fade = 0, fit = 0;
   ImVec2 start{}, startAxes{};
   float startValue = 0, dragTravel = 1;
-  bool panning = false, dragged = false;
+  bool panning = false, dragged = false, returnPress = false;
   int held = -1, pageIndex = 0;
+  aerial544::Return automatic;
   explicit Session(const Positions &positions = {})
       : Positions(positions), pose(target), stickPose(axes) {}
 };
@@ -228,6 +229,8 @@ struct VehiclePositions {
   Positions positions;
 };
 inline std::map<void *, VehiclePositions> retained;
+enum class PanelState { Closed, Open, Minimized };
+inline PanelState panelState = PanelState::Closed;
 inline void *opened = nullptr, *hold = nullptr;
 inline void *openedClump = nullptr, *holdClump = nullptr;
 inline ULONGLONG holdAt = 0;
@@ -240,14 +243,21 @@ inline void restorePositions(void *car, const Vehicle &vehicle) {
   ui = Session(entry.positions);
 }
 
-inline void close() {
-  if (opened && apparatusOwns)
-    releaseCAD();
+inline void stopCommands() {
+  ui.automatic = {};
   ui.held = -1;
   ui.panning = false;
+  ui.returnPress = false;
   for (unsigned i = 0; i < std::size(controls); ++i)
     if (heldOnly(controls[i].kind))
       ui.target[i] = 0;
+}
+
+inline void close() {
+  if (panelState == PanelState::Open && apparatusOwns)
+    releaseCAD();
+  stopCommands();
+  panelState = PanelState::Closed;
   if (opened)
     retained.at(opened).positions = ui;
   opened = nullptr;
@@ -384,7 +394,17 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
   const auto inside = [&](Rect box) {
     return mouse.x >= box[0] && mouse.x <= box[2] && mouse.y >= box[1] && mouse.y <= box[3];
   };
-  const bool overSettings = inside(background) || (!panelBackground && inside(opacity));
+  const Rect minimize{screen.x-46*settingsScale,12*settingsScale,
+                      screen.x-12*settingsScale,46*settingsScale};
+  if (live && inside(minimize) && I::IsMouseClicked(0)) {
+    stopCommands();
+    vehicle->motion.movement = {};
+    panelState = PanelState::Minimized;
+    waitForKeyUp = true;
+    releaseCAD();
+    return;
+  }
+  const bool overSettings = inside(minimize) || inside(background) || (!panelBackground && inside(opacity));
   if (live && ui.held < 0 && !ui.panning && I::IsMouseClicked(0)) {
     if (inside(background)) {
       panelBackground = !panelBackground;
@@ -424,12 +444,15 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     }
     if (left && (kind == joystick || kind == detent || heldOnly(kind) ||
                  kind == dial || kind == toggle || kind == selector)) {
+      ui.returnPress = kind == joystick && I::IsMouseDoubleClicked(0);
       if (kind == toggle)
         ui.target[hovered] = 1 - ui.target[hovered];
       if (kind == joystick) {
         auto &axes = ui.axes[hovered-firstStick];
-        if (I::IsMouseDoubleClicked(0))
+        if (ui.returnPress) {
           axes = {};
+          ui.automatic.requested[hovered-firstStick] = ui.target[0] <= .5f;
+        }
         ui.startAxes = axes;
       }
       ui.held = hovered;
@@ -449,10 +472,13 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     const float travel = ui.dragTravel, delta = ui.start.y-mouse.y;
     auto &target = ui.target[ui.held];
     if (kind == joystick && (down || released) &&
+        (!ui.returnPress || std::hypot(mouse.x-ui.start.x,delta) >= io.MouseDragThreshold) &&
         (mouse.x != ui.start.x || mouse.y != ui.start.y)) {
+      ui.returnPress = false;
       const ImVec2 moved{ui.startAxes.x+(mouse.x-ui.start.x)/travel,ui.startAxes.y+delta/travel};
       auto &axes = ui.axes[ui.held-firstStick];
       axes = circular(moved);
+      ui.automatic.requested[ui.held-firstStick] = false;
       ui.dragged = true;
       ui.start = mouse;
       ui.startAxes = axes;
@@ -477,18 +503,26 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     }
     if (heldOnly(kind))
       target = down ? 1.f : 0.f;
-    if (!down)
+    if (!down) {
       ui.held = -1;
+      ui.returnPress = false;
+    }
   }
   if (live && vehicle && vehicle->poweredAerial) {
     std::array<float,3> command{};
+    int manualAxis = -1;
     if (ui.held >= firstStick && ui.held < firstStick+3 && ui.dragged) {
-      const unsigned axis = ui.held-firstStick;
+      manualAxis = ui.held-firstStick;
+      const unsigned axis = manualAxis;
       const auto &grip = ui.axes[axis];
       command[axis] = axis == 1 ? grip.x : grip.y;
     }
     auto &motion = vehicle->motion;
-    motion.step(command,io.DeltaTime,ui.speedIndex,ui.target[0] > .5f);
+    if (io.AppFocusLost)
+      stopCommands();
+    motion.movement = {};
+    if (!io.AppFocusLost)
+      ui.automatic.step(motion,command,manualAxis,io.DeltaTime,ui.speedIndex,ui.target[0] > .5f);
     if (motion.movement[0] || motion.movement[1] || motion.movement[2]) {
       const auto transforms = aerial544::pose(vehicle->rest,motion);
       for (unsigned i = 0; i < transforms.size(); ++i) {
@@ -554,6 +588,11 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     panelText(list,panelMedium,14*settingsScale,{a.x+9*settingsScale,a.y+8*settingsScale},
               panelColor(236,243,244,ui.fade),label);
   };
+  setting(minimize,"",0);
+  const float buttonY = (minimize[1]+minimize[3])*.5f;
+  list.AddLine({minimize[0]+10*settingsScale,buttonY},
+               {minimize[2]-10*settingsScale,buttonY},
+               panelColor(236,243,244,ui.fade),2*settingsScale);
   setting(background,panelBackground ? "Fondo negro" : "Fondo del juego",0);
   if (!panelBackground)
     setting(opacity,"Opacidad " + std::to_string(panelDimming) + "%",panelDimming*.01f);
@@ -580,7 +619,10 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
   const Vec player = onFoot ? matrix->position : Vec{};
   if (onFoot)
     scanNearby(player);
-  if (opened) {
+  const bool key = (GetAsyncKeyState('E') & 0x8000) != 0;
+  if (!key)
+    waitForKeyUp = false;
+  if (panelState != PanelState::Closed) {
     const auto it = vehicles.find(opened);
     const auto identity = retained.find(opened);
     const bool valid = onFoot && it != vehicles.end() && identity != retained.end() &&
@@ -591,7 +633,32 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
                          !operatorZone(it->second.world,player,it->second.openedFoot).blocked));
     if (debug)
       diagnostics(it == vehicles.end() ? nullptr : &it->second,player,
-                  valid ? "Panel abierto" : "Fuera de la zona o vehiculo no disponible");
+                  valid ? (panelState == PanelState::Open ? "Panel abierto" : "Panel minimizado") : "Fuera de la zona o vehiculo no disponible");
+    if (panelState == PanelState::Minimized) {
+      const bool restore = key && !waitForKeyUp;
+      if (key)
+        waitForKeyUp = true;
+      if (!valid || (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {
+        ui.fade = 0;
+        close();
+        return true;
+      }
+      SampFocus focus;
+      if (!safe && focus.sample() && !focus.busy && focus.mode == 0) {
+        if (restore && claimInput()) {
+          apparatusOwns = true;
+          panelState = PanelState::Open;
+        } else {
+          auto &list = *I::GetForegroundDrawList();
+          const auto screen = I::GetIO().DisplaySize;
+          const ImVec2 a{screen.x*.5f-106,screen.y*.82f};
+          list.AddRectFilled(a,{a.x+212,a.y+32},panelColor(14,22,29,.86f),5);
+          panelText(list,panelSemiBold,14,{a.x+14,a.y+8},panelColor(236,243,244,1),
+                    "E \xE2\x80\x94 RESTAURAR PANEL");
+        }
+      }
+      return true;
+    }
     if (!safe || !apparatusOwns || !valid) {
       close();
       resetHold();
@@ -605,9 +672,6 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
     hold = nullptr;
     return false;
   }
-  const bool key = (GetAsyncKeyState('E') & 0x8000) != 0;
-  if (!key)
-    waitForKeyUp = false;
   void *candidate = nullptr;
   const Vehicle *nearest = nullptr;
   float best = 100.f, nearestDistance = 100.f;
@@ -657,6 +721,7 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
     if (!claimInput())
       return true;
     apparatusOwns = true;
+    panelState = PanelState::Open;
     opened = candidate;
     openedClump = clump;
     auto &vehicle = vehicles.at(candidate);

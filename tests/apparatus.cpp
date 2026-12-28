@@ -38,8 +38,51 @@ static void checkAerialMotion() {
   assert(std::abs(mdt::dot(transformed[1].forward, transformed[1].up)) < .0001f);
 }
 
+static void checkAerialReturn() {
+  using namespace aerial544;
+  Motion motion;
+  motion.extension = .3f;
+  motion.rotation = -20.f;
+  motion.elevation = 30.f;
+  Return automatic;
+  automatic.requested[2] = true;
+  automatic.step(motion,{},-1,.05f,1,false);
+  assert(motion.extension == .3f && motion.rotation == -20.f && motion.elevation == 30.f);
+  automatic.requested[1] = true;
+  const auto initial = motion;
+  automatic.step(motion,{},-1,.05f,0,false);
+  Motion fast = initial;
+  automatic.step(fast,{},-1,.05f,2,false);
+  assert(fast.extension < motion.extension && motion.extension < initial.extension);
+  assert(motion.rotation == initial.rotation && motion.elevation == initial.elevation);
+  for (int i = 0; i < 200 && motion.extension > 0; ++i) {
+    assert(motion.rotation == initial.rotation && motion.elevation == initial.elevation);
+    automatic.step(motion,{},-1,.05f,2,false);
+  }
+  assert(motion.extension == 0);
+  for (int i = 0; i < 200 && motion.rotation != 0; ++i) {
+    assert(motion.elevation == initial.elevation);
+    automatic.step(motion,{},-1,.05f,2,false);
+  }
+  assert(motion.rotation == 0);
+  for (int i = 0; i < 200; ++i)
+    automatic.step(motion,{},-1,.05f,2,false);
+  assert(motion.extension == 0 && motion.rotation == 0 && motion.elevation == 0);
+  assert((automatic.requested == std::array<bool,3>{}));
+
+  motion.rotation = 15.f;
+  automatic.requested[1] = true;
+  automatic.step(motion,{},1,.05f,1,false);
+  assert(motion.rotation == 15.f && !automatic.requested[1]);
+  automatic.requested[1] = true;
+  automatic.step(motion,{},-1,.05f,1,true);
+  automatic.step(motion,{},-1,.05f,1,false);
+  assert(motion.rotation == 15.f && !automatic.requested[1]);
+}
+
 int main() {
   checkAerialMotion();
+  checkAerialReturn();
   using namespace apparatusCad;
   const pumpPanel::Zone left{-1.10f,-.1416f,.1736f,.6153f};
   const pumpPanel::Zone right{1.0689f,-.1115f,.0664f,.5367f};

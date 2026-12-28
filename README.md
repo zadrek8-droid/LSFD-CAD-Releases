@@ -15,7 +15,7 @@
 - Radio con canales, reproducción de fragmentos, reconocimiento local e integración opcional con IRI.
 - Paneles del Firetruck 407, simulación hidráulica, guía técnica y ejercicios.
 
-El MDT depende de los perfiles de vehículo compatibles. EMER emite un tono de error en esta versión. V1.2 incorpora el [movimiento local de la aeroescala del Tiller Truck](docs/release-v1.2.0.md).
+El MDT depende de los perfiles de vehículo compatibles. EMER emite un tono de error en esta versión. El Tiller Truck incorpora [retorno autom?tico y minimizaci?n del panel](docs/release-v1.2.1.md).
 
 ## Instalación y controles
 
