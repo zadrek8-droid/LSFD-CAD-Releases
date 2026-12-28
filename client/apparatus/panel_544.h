@@ -1,7 +1,8 @@
 #pragma once
 // Included inside apparatusCad. The Tiller state is local to this panel.
 namespace tiller {
-enum Kind { latch, toggle, selector, stickY, stickX, springToggle, springLever, dial, momentary, page, fixed };
+inline constexpr int grid = 25, gridRadius = (grid-1)/2, gridCenter = (grid*grid)/2;
+enum Kind { latch, toggle, selector, joystick, detent, dial, momentary, page, fixed };
 struct Control {
   const char *key, *name, *help;
   Kind kind;
@@ -12,34 +13,45 @@ inline constexpr Control controls[] = {
     {"dc", "DC Lights", "Clic o arrastre hacia ON / OFF.", toggle, 9},
     {"speed", "Aerial Speed", "Clic para avanzar. Clic derecho para retroceder.", selector, 17},
     {"ladder", "Ladder Illumination", "Clic o arrastre hacia ON / OFF.", toggle, 9},
-    {"hydraulic", "Emergency Hydraulic Power", "Mantener pulsado para activar el respaldo local.", springToggle, 9},
-    {"pattern", "Nozzle Control / Patron", "Mantener y arrastrar: chorro recto arriba, niebla abajo.", springLever, 17},
-    {"monitorTurn", "Nozzle Control / Giro", "Mantener y arrastrar: derecha arriba, izquierda abajo.", springLever, 17},
-    {"monitorLift", "Nozzle Control / Elevacion", "Mantener y arrastrar: bajar arriba, subir abajo.", springLever, 17},
-    {"extend", "Joystick / Extension", "Mantener y arrastrar: extender / retraer.", stickY, 65},
-    {"turn", "Joystick / Giro", "Mantener y arrastrar: izquierda / derecha.", stickX, 65},
-    {"lift", "Joystick / Elevacion", "Mantener y arrastrar: bajar arriba, subir abajo.", stickY, 65},
-    {"page1", "Pantalla / Posicion", "Abre la pagina de posicion.", page, 7},
-    {"page2", "Pantalla / Escala", "Abre la pagina de mandos de la escala.", page, 7},
-    {"page3", "Pantalla / Monitor", "Abre la pagina de mandos del monitor.", page, 7},
-    {"page4", "Pantalla / Intercom", "Abre la pagina de comunicaciones.", page, 7},
-    {"page5", "Pantalla / Sistema", "Abre la pagina de indicadores.", page, 7},
+    {"hydraulic", "Emergency Hydraulic Power", "Clic o arrastre vertical: ON arriba, OFF abajo.", detent, 9},
+    {"pattern", "Nozzle Control / Patron", "Clic o arrastre vertical: STREAM arriba, FOG abajo.", detent, 17},
+    {"monitorTurn", "Nozzle Control / Giro", "Clic o arrastre vertical: RIGHT arriba, LEFT abajo.", detent, 17},
+    {"monitorLift", "Nozzle Control / Elevacion", "Clic o arrastre vertical: LOWER arriba, RAISE abajo.", detent, 17},
+    {"extend", "Joystick / Extension", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
+    {"turn", "Joystick / Giro", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
+    {"lift", "Joystick / Elevacion", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
+    {"page1", "Pantalla / Extension", "Muestra la posicion del joystick de extension.", page, 7},
+    {"page2", "Pantalla / Giro", "Muestra la posicion del joystick de giro.", page, 7},
+    {"page3", "Pantalla / Elevacion", "Muestra la posicion del joystick de elevacion.", page, 7},
+    {"page4", "Pantalla / Sistema", "Muestra velocidad, luces, parada y respaldo.", page, 7},
+    {"page5", "Pantalla / Nozzle", "Muestra la posicion de los interruptores del monitor.", page, 7},
     {"volume", "Volume", "Mantener y arrastrar para ajustar el volumen local.", dial, 25},
     {"talk", "Talk", "Mantener pulsado para activar el indicador local de voz.", momentary, 7},
     {"speaker", "Altavoz", "Salida del intercomunicador de la consola.", fixed, 0},
 };
-inline bool centered(Kind kind) {
-  return kind == stickX || kind == stickY || kind == springLever;
-}
 inline bool heldOnly(Kind kind) {
-  return kind == springToggle || kind == momentary || kind == page;
+  return kind == momentary || kind == page;
 }
-inline constexpr int speed = 2, firstPage = 11, volume = 16, talk = 17;
+inline constexpr int speed = 2, firstStick = 8, firstPage = 11, volume = 16, talk = 17;
 inline constexpr const char *speedNames[] = {"SLOW", "NORMAL", "FAST"};
+inline constexpr char assetFolder[] = "Resources/Apparatus/Blender544/";
 using Rect = std::array<float, 4>;
+struct StickFrame {
+  Rect rect{};
+  std::array<float, 2> grip{};
+};
+struct CachedFrame {
+  std::unique_ptr<PanelImage> image;
+  unsigned frame = 0;
+  ULONGLONG used = 0;
+};
 struct Sprite {
   Rect hit{}, rect{};
   std::vector<PanelImage> frames;
+  std::vector<StickFrame> samples;
+  std::array<float, 2> pivot{};
+  std::array<CachedFrame, 12> cache;
+  unsigned lastFrame = gridCenter;
 };
 struct Assets {
   PanelImage base;
@@ -47,7 +59,63 @@ struct Assets {
   std::array<std::array<float, 2>, 4> lcd{};
 };
 inline std::unique_ptr<Assets> assets;
-inline ULONGLONG retry = 0;
+inline ULONGLONG retry = 0, cacheClock = 0;
+
+struct Imaging {
+  HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  IWICImagingFactory *factory = nullptr;
+  Imaging() {
+    if (SUCCEEDED(apartment) || apartment == RPC_E_CHANGED_MODE)
+      CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                       IID_IWICImagingFactory, reinterpret_cast<void **>(&factory));
+  }
+  ~Imaging() {
+    if (factory)
+      factory->Release();
+    if (SUCCEEDED(apartment))
+      CoUninitialize();
+  }
+};
+
+inline bool loadImage(PanelImage &image, IWICImagingFactory &factory, const S &name) {
+  const std::array<apparatusLabels::Atlas, 2> atlases{};
+  return image.load(S(assetFolder) + name + ".png", factory, atlases);
+}
+
+inline bool matchingSize(const PanelImage &image, Rect rect) {
+  return image.width == rect[2] - rect[0] && image.height == rect[3] - rect[1];
+}
+
+inline bool loadStickImage(CachedFrame &slot, const Sprite &sprite, const Control &control,
+                           unsigned frame, IWICImagingFactory &factory) {
+  auto image = std::make_unique<PanelImage>();
+  if (!loadImage(*image, factory, S(control.key) + "-" + std::to_string(frame)) ||
+      !matchingSize(*image, sprite.samples[frame].rect))
+    return false;
+  slot = {std::move(image), frame, ++cacheClock};
+  return true;
+}
+
+inline const CachedFrame &stickImage(Sprite &sprite, const Control &control, unsigned frame) {
+  auto oldest = sprite.cache.begin();
+  for (auto it = sprite.cache.begin(); it != sprite.cache.end(); ++it) {
+    if (it->image && it->frame == frame) {
+      it->used = ++cacheClock;
+      sprite.lastFrame = frame;
+      return *it;
+    }
+    if (it->used < oldest->used)
+      oldest = it;
+  }
+  const Imaging imaging;
+  if (imaging.factory && loadStickImage(*oldest, sprite, control, frame, *imaging.factory)) {
+    sprite.lastFrame = frame;
+    return *oldest;
+  }
+  return *std::find_if(sprite.cache.begin(), sprite.cache.end(), [&](const CachedFrame &entry) {
+    return entry.image && entry.frame == sprite.lastFrame;
+  });
+}
 
 inline bool load() {
   if (assets)
@@ -56,22 +124,17 @@ inline bool load() {
   if (now < retry || !panelMedium || !panelSemiBold || !device)
     return false;
   retry = now + 5000;
-  const S folder = "Resources/Apparatus/Blender544/";
-  std::ifstream file(root + folder + "tiller-544.json");
+  const S folder = root + assetFolder;
+  std::ifstream file(folder + "tiller-544.json");
   if (!file)
     return false;
-  const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  IWICImagingFactory *factory = nullptr;
-  if (SUCCEEDED(apartment) || apartment == RPC_E_CHANGED_MODE)
-    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                     IID_IWICImagingFactory, reinterpret_cast<void **>(&factory));
-  if (factory) {
+  const Imaging imaging;
+  if (imaging.factory) {
     try {
       auto panel = std::make_unique<Assets>();
       const auto config = J::parse(file);
-      const std::array<apparatusLabels::Atlas, 2> atlases{};
       const auto image = [&](PanelImage &texture, const S &name) {
-        if (!texture.load(folder + name + ".png", *factory, atlases))
+        if (!loadImage(texture, *imaging.factory, name))
           throw std::runtime_error("Tiller panel image unavailable");
       };
       image(panel->base, "base");
@@ -80,7 +143,7 @@ inline bool load() {
         return box[0] >= 0 && box[1] >= 0 && box[0] < box[2] && box[1] < box[3] &&
                box[2] <= width && box[3] <= height;
       };
-      if (config.at("schema") != 2 || config.at("width") != width || config.at("height") != height)
+      if (config.at("schema") != 3 || config.at("width") != width || config.at("height") != height)
         throw std::runtime_error("Tiller panel dimensions");
       panel->lcd = config.at("lcd").get<decltype(panel->lcd)>();
       for (auto point : panel->lcd)
@@ -98,13 +161,33 @@ inline bool load() {
         sprite.rect = entry.at("rect").get<Rect>();
         if (!valid(sprite.rect))
           throw std::runtime_error("Tiller frame bounds");
+        if (control.kind == joystick) {
+          const auto &samples = entry.at("frames");
+          if (entry.at("grid") != grid || !samples.is_array() || samples.size() != control.frames)
+            throw std::runtime_error("Tiller joystick grid");
+          sprite.pivot = entry.at("pivot").get<decltype(sprite.pivot)>();
+          sprite.samples.reserve(control.frames);
+          for (unsigned frame = 0; frame < control.frames; ++frame) {
+            StickFrame sample{samples[frame].at("rect").get<Rect>(),
+                              samples[frame].at("grip").get<std::array<float, 2>>()};
+            if (!valid(sample.rect) || !(sample.grip[0] >= sample.rect[0] && sample.grip[0] <= sample.rect[2] &&
+                sample.grip[1] >= sample.rect[1] && sample.grip[1] <= sample.rect[3]) ||
+                !std::filesystem::is_regular_file(folder + control.key + "-" + std::to_string(frame) + ".png"))
+              throw std::runtime_error("Tiller joystick frame");
+            sprite.samples.push_back(sample);
+          }
+          if (!(sprite.pivot[0] >= sprite.rect[0] && sprite.pivot[0] <= sprite.rect[2] &&
+                sprite.pivot[1] >= sprite.rect[1] && sprite.pivot[1] <= sprite.rect[3]) ||
+              !loadStickImage(sprite.cache[0], sprite, control, gridCenter, *imaging.factory))
+            throw std::runtime_error("Tiller joystick neutral frame");
+          continue;
+        }
         sprite.frames.reserve(control.frames);
         for (unsigned frame = 0; frame < control.frames; ++frame) {
           sprite.frames.emplace_back();
           image(sprite.frames.back(), S(control.key) + "-" + std::to_string(frame));
           const auto &texture = sprite.frames.back();
-          if (texture.width != sprite.rect[2] - sprite.rect[0] ||
-              texture.height != sprite.rect[3] - sprite.rect[1])
+          if (!matchingSize(texture, sprite.rect))
             throw std::runtime_error("Tiller frame dimensions");
         }
       }
@@ -112,49 +195,88 @@ inline bool load() {
     } catch (const std::exception &) {
       // A partially installed profile cannot capture input.
     }
-    factory->Release();
   }
-  if (SUCCEEDED(apartment))
-    CoUninitialize();
   return assets != nullptr;
 }
 
 #include "interaction_544.h"
 
-struct Session {
-  std::array<float, std::size(controls)> target{}, pose{};
+// Retained panel positions are display state only. A future vehicle controller
+// must derive commands from a separate, explicitly armed input path.
+struct Positions {
+  std::array<float, std::size(controls)> target{};
+  std::array<ImVec2, 3> axes{};
+  int speedIndex = 1;
+  Positions() { target[speed] = target[volume] = .5f; }
+};
+
+struct Session : Positions {
+  std::array<float, std::size(controls)> pose{};
+  std::array<ImVec2, 3> stickPose{};
   float zoom = 1, zoomGoal = 1, x = 0, y = 0, goalX = 0, goalY = 0, fade = 0, fit = 0;
-  ImVec2 start{};
+  ImVec2 start{}, startAxes{};
   float startValue = 0, dragTravel = 1;
-  bool panning = false;
-  int held = -1, pageIndex = 0, speedIndex = 1;
-  Session() {
-    for (unsigned i = 0; i < std::size(controls); ++i)
-      if (centered(controls[i].kind))
-        target[i] = .5f;
-    target[speed] = target[volume] = .5f;
-    pose = target;
-  }
+  bool panning = false, dragged = false;
+  int held = -1, pageIndex = 0;
+  explicit Session(const Positions &positions = {})
+      : Positions(positions), pose(target), stickPose(axes) {}
 };
 inline Session ui;
+struct VehiclePositions {
+  BYTE *root = nullptr;
+  BYTE *clump = nullptr;
+  BYTE generation = 0;
+  Positions positions;
+};
+inline std::map<void *, VehiclePositions> retained;
 inline void *opened = nullptr, *hold = nullptr;
 inline void *openedClump = nullptr, *holdClump = nullptr;
 inline ULONGLONG holdAt = 0;
 inline bool waitForKeyUp = false;
 
+inline void restorePositions(void *car, const Vehicle &vehicle) {
+  auto &entry = retained[car];
+  if (entry.root != vehicle.root || entry.clump != vehicle.clump || entry.generation != vehicle.generation)
+    entry = {vehicle.root, vehicle.clump, vehicle.generation, {}};
+  ui = Session(entry.positions);
+}
+
 inline void close() {
   if (opened && apparatusOwns)
     releaseCAD();
-  opened = nullptr;
-  hold = nullptr;
   ui.held = -1;
   ui.panning = false;
-  for (unsigned i = 0; i < std::size(controls); ++i) {
-    if (centered(controls[i].kind))
-      ui.target[i] = .5f;
+  for (unsigned i = 0; i < std::size(controls); ++i)
     if (heldOnly(controls[i].kind))
       ui.target[i] = 0;
-  }
+  if (opened)
+    retained.at(opened).positions = ui;
+  opened = nullptr;
+  hold = nullptr;
+}
+
+inline ImVec2 circular(ImVec2 axes) {
+  const float magnitude = std::hypot(axes.x, axes.y);
+  return magnitude > 1 ? ImVec2(axes.x/magnitude, axes.y/magnitude) : axes;
+}
+
+inline ImVec2 samplePoint(ImVec2 axes) {
+  return {(axes.x+1)*gridRadius, (axes.y+1)*gridRadius};
+}
+
+inline unsigned sampleIndex(ImVec2 axes) {
+  const auto point = samplePoint(axes);
+  return unsigned(std::lround(point.y))*grid + unsigned(std::lround(point.x));
+}
+
+inline ImVec2 projectedGrip(const Sprite &sprite, ImVec2 axes) {
+  const auto q = samplePoint(axes);
+  const int left = std::min(grid-2,int(q.x)), bottom = std::min(grid-2,int(q.y));
+  const auto xy = [&](int x, int y) { return sprite.samples[y*grid+x].grip; };
+  const auto a = xy(left,bottom), b = xy(left+1,bottom), c = xy(left,bottom+1), d = xy(left+1,bottom+1);
+  const auto mix = [](float start, float end, float t) { return start + (end-start)*t; };
+  return {mix(mix(a[0],b[0],q.x-left),mix(c[0],d[0],q.x-left),q.y-bottom),
+          mix(mix(a[1],b[1],q.x-left),mix(c[1],d[1],q.x-left),q.y-bottom)};
 }
 
 template<class Point>
@@ -168,32 +290,46 @@ inline void display(ImDrawList &draw, Point point) {
     panelText(draw, heading ? panelSemiBold : panelMedium, size, {x, y},
               heading ? panelColor(158,221,232,ui.fade) : panelColor(236,243,244,ui.fade), label);
   };
-  const auto status = [](float value) { return value > .5f ? "ACTIVO" : "INACTIVO"; };
-  const auto axis = [](float value, const char *negative, const char *positive) {
-    return value < .43f ? negative : value > .57f ? positive : "NEUTRAL";
+  const auto status = [](float value) { return value > .5f ? "ON" : "OFF"; };
+  const auto pair = [&](float value, const char *lower, const char *upper) {
+    return value > .5f ? upper : lower;
   };
-  static constexpr const char *pages[] = {"POSICION", "ESCALA", "MONITOR", "INTERCOM", "SISTEMA"};
-  text(16, 12, 19, "SIMULACION", true);
-  text(296, 12, 19, pages[ui.pageIndex], true);
-  draw.AddLine({16,42},{424,42},panelColor(97,156,168,ui.fade),2);
-  std::array<S,3> rows;
-  switch (ui.pageIndex) {
-  case 0: rows = {"ELEVACION       --", "EXTENSION       --", "ROTACION         --"}; break;
-  case 1: rows = {S("EXTENSION   ") + axis(ui.target[8],"RETRAER","EXTENDER"),
-                  S("GIRO             ") + axis(ui.target[9],"IZQUIERDA","DERECHA"),
-                  S("ELEVACION   ") + axis(ui.target[10],"SUBIR","BAJAR")}; break;
-  case 2: rows = {S("PATRON        ") + axis(ui.target[5],"NIEBLA","CHORRO"),
-                  S("GIRO             ") + axis(ui.target[6],"IZQUIERDA","DERECHA"),
-                  S("ELEVACION   ") + axis(ui.target[7],"SUBIR","BAJAR")}; break;
-  case 3: rows = {"VOLUMEN " + std::to_string(int(ui.target[volume] * 100 + .5f)) + "%",
-                  S("TALK   ") + status(ui.target[talk]), "INTERCOM LOCAL"}; break;
-  default: rows = {S("PARADA      ") + status(ui.target[0]), S("LUCES DC  ") + status(ui.target[1]),
-                   S("LUZ ESCALA   ") + status(ui.target[3])}; break;
+  static constexpr const char *pages[] = {"EXTENSION", "GIRO", "ELEVACION", "SISTEMA", "NOZZLE"};
+  static constexpr const char *tabs[] = {"EXT", "GIRO", "ELEV", "SIS", "NOZ"};
+  text(16, 12, 21, pages[ui.pageIndex], true);
+  text(243, 13, 17, "MANDOS LOCALES", true);
+  draw.AddLine({16,39},{424,39},panelColor(97,156,168,ui.fade),2);
+  if (ui.pageIndex < 3) {
+    const auto axes = ui.axes[ui.pageIndex];
+    const int percent = std::lround(100*std::hypot(axes.x,axes.y));
+    constexpr const char *directions[] = {"DER", "ADEL-DER", "ADELANTE", "ADEL-IZQ",
+                                          "IZQ", "ATRAS-IZQ", "ATRAS", "ATRAS-DER"};
+    const unsigned sector = unsigned(std::lround(std::atan2(axes.y,axes.x) *
+                                                  (4.f/3.14159265f))+8) % 8;
+    char values[44];
+    std::snprintf(values,sizeof(values),"X %+.2f   Y %+.2f",axes.x,axes.y);
+    text(16, 47, 25, values);
+    text(16, 80, 22, std::to_string(percent) + "%    " + (percent ? directions[sector] : "NEUTRAL"));
+    draw.AddRectFilled({16,120},{424,132},panelColor(42,64,70,ui.fade));
+    if (percent)
+      draw.AddRectFilled({16,120},{16+408*percent*.01f,132},panelColor(158,221,232,ui.fade));
+    text(16, 138, 15, "POSICION DEL MANDO", true);
+  } else if (ui.pageIndex == 3) {
+    text(16, 49, 22, S("AERIAL SPEED   ") + speedNames[ui.speedIndex]);
+    text(16, 79, 18, S("EMERG STOP   ") + status(ui.target[0]));
+    text(233, 79, 18, S("HYD POWER   ") + status(ui.target[4]));
+    text(16, 109, 18, S("DC LIGHTS   ") + status(ui.target[1]));
+    text(233, 109, 18, S("LADDER ILUM  ") + status(ui.target[3]));
+  } else {
+    text(16, 48, 22, S("PATRON      ") + pair(ui.target[5],"FOG","STREAM"));
+    text(16, 76, 22, S("GIRO           ") + pair(ui.target[6],"LEFT","RIGHT"));
+    text(16, 104, 22, S("ELEVACION  ") + pair(ui.target[7],"RAISE","LOWER"));
+    text(16, 135, 17, "VOL " + std::to_string(int(ui.target[volume]*100+.5f)) +
+         "%       TALK " + status(ui.target[talk]));
   }
-  for (unsigned i = 0; i < rows.size(); ++i)
-    text(16, 54.f + i*31, 23, rows[i]);
-  text(16, 158, 18, S("VELOCIDAD  ") + speedNames[ui.speedIndex], true);
-  text(231, 158, 18, ui.target[4] > .5f ? "RESPALDO ACTIVO" : "MODO LOCAL", true);
+  draw.AddLine({16,159},{424,159},panelColor(97,156,168,ui.fade),2);
+  for (int i = 0; i < 5; ++i)
+    text(20.f + 85.f*i, 167, 17, tabs[i], i == ui.pageIndex);
   // Fit text and indicators to the LCD's original orthographic quad.
   for (int i = first; i < draw.VtxBuffer.Size; ++i) {
     auto &p = draw.VtxBuffer[i].pos;
@@ -252,12 +388,23 @@ inline void draw(bool live) {
     }
   }
   int hovered = -1;
-  if (live && !ui.panning && !overSettings)
+  float nearest = std::numeric_limits<float>::infinity();
+  if (live && !io.AppFocusLost && !ui.panning && !overSettings)
     for (unsigned i = 0; i < std::size(controls); ++i) {
       const auto &sprite = assets->sprites[i];
-      const auto &hit = centered(controls[i].kind) && controls[i].kind != springLever ? sprite.rect : sprite.hit;
-      if (local.x >= hit[0] && local.x <= hit[2] && local.y >= hit[1] && local.y <= hit[3])
-        hovered = int(i);
+      const bool stick = controls[i].kind == joystick;
+      const auto grip = stick ? projectedGrip(sprite, ui.stickPose[i-firstStick]) : ImVec2{};
+      const auto &hit = stick ? sprite.samples[sampleIndex(ui.stickPose[i-firstStick])].rect :
+                        controls[i].kind == detent ? sprite.rect : sprite.hit;
+      const float padding = stick ? 12.f : 0.f;
+      if (local.x >= hit[0]-padding && local.x <= hit[2]+padding &&
+          local.y >= hit[1]-padding && local.y <= hit[3]+padding) {
+        const float distance = stick ? std::hypot(local.x-grip.x,local.y-grip.y) : 0.f;
+        if (distance < nearest) {
+          hovered = int(i);
+          nearest = distance;
+        }
+      }
     }
   if (hovered >= 0 && ui.held < 0) {
     const auto kind = controls[hovered].kind;
@@ -268,27 +415,49 @@ inline void draw(bool live) {
       ui.speedIndex = std::clamp(ui.speedIndex + (left ? 1 : -1),0,2);
       ui.target[speed] = ui.speedIndex * .5f;
     }
-    if (left && (centered(kind) || heldOnly(kind) || kind == dial || kind == toggle || kind == selector)) {
+    if (left && (kind == joystick || kind == detent || heldOnly(kind) ||
+                 kind == dial || kind == toggle || kind == selector)) {
       if (kind == toggle)
         ui.target[hovered] = 1 - ui.target[hovered];
+      if (kind == joystick) {
+        auto &axes = ui.axes[hovered-firstStick];
+        if (I::IsMouseDoubleClicked(0))
+          axes = {};
+        ui.startAxes = axes;
+      }
       ui.held = hovered;
+      ui.dragged = false;
       ui.start = mouse;
       ui.startValue = ui.target[hovered];
-      // Capture the scale at press time so eased zoom and pan cannot move a held control.
-      ui.dragTravel = (kind == springLever ? 32.f : 102.f) * scale;
+      // Use the press-time scale throughout the gesture, even while zoom settles.
+      ui.dragTravel = (kind == joystick ? 92.f : 102.f)*scale;
       if (kind == page)
         ui.pageIndex = hovered - firstPage;
     }
   }
   if (ui.held >= 0) {
     const auto kind = controls[ui.held].kind;
-    const bool down = live && I::IsMouseDown(0);
-    const float travel = ui.dragTravel;
-    const float delta = kind == stickX ? mouse.x-ui.start.x : ui.start.y-mouse.y;
+    const bool active = live && !io.AppFocusLost && I::IsMousePosValid(&mouse);
+    const bool down = active && I::IsMouseDown(0), released = active && I::IsMouseReleased(0);
+    const float travel = ui.dragTravel, delta = ui.start.y-mouse.y;
     auto &target = ui.target[ui.held];
-    if (centered(kind)) {
-      const float position = std::clamp(.5f + delta / travel,0.f,1.f);
-      target = !down ? .5f : kind == springLever ? std::round(position*2)*.5f : position;
+    if (kind == joystick && (down || released) &&
+        (mouse.x != ui.start.x || mouse.y != ui.start.y)) {
+      const ImVec2 moved{ui.startAxes.x+(mouse.x-ui.start.x)/travel,ui.startAxes.y+delta/travel};
+      auto &axes = ui.axes[ui.held-firstStick];
+      axes = circular(moved);
+      ui.start = mouse;
+      ui.startAxes = axes;
+      if (std::hypot(axes.x,axes.y) < .025f)
+        axes = {};
+    }
+    if (kind == detent && (down || released)) {
+      if (std::abs(delta) > std::max(3.f,travel*.09f)) {
+        target = delta > 0 ? 1.f : 0.f;
+        ui.dragged = true;
+      } else if (released && !ui.dragged && std::abs(mouse.x-ui.start.x) <= std::max(3.f,travel*.09f)) {
+        target = 1.f-ui.startValue;
+      }
     }
     if (kind == dial && down)
       target = std::clamp(ui.startValue+delta/(travel*2),0.f,1.f);
@@ -313,12 +482,42 @@ inline void draw(bool live) {
   image(assets->base,{0,0,width,height});
   display(list, point);
   for (unsigned i = 0; i < std::size(controls); ++i) {
-    const auto &sprite = assets->sprites[i];
-    if (sprite.frames.empty())
-      continue;
-    ui.pose[i] = pumpPanel::approach(ui.pose[i],ui.target[i],dt,22);
-    const auto frame = std::lround(ui.pose[i] * (sprite.frames.size()-1));
-    image(sprite.frames[frame],sprite.rect);
+    auto &sprite = assets->sprites[i];
+    const auto kind = controls[i].kind;
+    if (kind == joystick) {
+      auto &axes = ui.stickPose[i-firstStick];
+      const auto goal = ui.axes[i-firstStick];
+      const float blend = 1-std::exp(-32*dt);
+      axes = circular({axes.x+(goal.x-axes.x)*blend,axes.y+(goal.y-axes.y)*blend});
+      if (std::hypot(axes.x-goal.x,axes.y-goal.y) < .0005f)
+        axes = goal;
+      const auto frame = sampleIndex(axes);
+      const auto &cached = stickImage(sprite,controls[i],frame);
+      const auto &sample = sprite.samples[cached.frame];
+      const auto grip = cached.frame == frame ? projectedGrip(sprite,axes) :
+                        ImVec2(sample.grip[0],sample.grip[1]);
+      const auto &rect = sample.rect;
+      const auto texture = (ImTextureID)(intptr_t)cached.image->texture;
+      const auto tint = panelColor(255,255,255,ui.fade);
+      // Reproject the single sprite between baked poses. The mounting ring
+      // remains anchored while the grip follows the interpolated projection.
+      const auto row = [&](float fraction, float x) {
+        const float y = rect[1]+(rect[3]-rect[1])*fraction;
+        const float weight = std::clamp((sprite.pivot[1]-y) /
+                                       std::max(1.f,sprite.pivot[1]-sample.grip[1]),0.f,1.f);
+        return point({x+(grip.x-sample.grip[0])*weight,y+(grip.y-sample.grip[1])*weight});
+      };
+      constexpr int strips = 12;
+      for (int strip = 0; strip < strips; ++strip) {
+        const float a = float(strip)/strips, b = float(strip+1)/strips;
+        list.AddImageQuad(texture,row(a,rect[0]),row(a,rect[2]),row(b,rect[2]),row(b,rect[0]),
+                          {0,a},{1,a},{1,b},{0,b},tint);
+      }
+    } else if (!sprite.frames.empty()) {
+      ui.pose[i] = pumpPanel::approach(ui.pose[i],ui.target[i],dt,kind == detent ? 28.f : 22.f);
+      const auto frame = std::lround(ui.pose[i] * (sprite.frames.size()-1));
+      image(sprite.frames[frame],sprite.rect);
+    }
   }
   const auto setting = [&](Rect box, const S &label, float fill) {
     const ImVec2 a{box[0],box[1]}, b{box[2],box[3]};
@@ -426,7 +625,7 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
     apparatusOwns = true;
     opened = candidate;
     openedClump = clump;
-    ui = Session{};
+    restorePositions(candidate, vehicles.at(candidate));
     resetHold();
   }
   return true;

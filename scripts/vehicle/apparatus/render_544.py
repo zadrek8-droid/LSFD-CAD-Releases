@@ -155,8 +155,17 @@ base.is_holdout = True
 screen = sorted((project(source_matrix @ source.data.vertices[i].co)
                  for i in islands[717]), key=lambda p: p[1])
 top, bottom = sorted(screen[:2]), sorted(screen[2:])
-profile = {"schema": 2, "width": width, "height": height, "lcd": [*top, *bottom[::-1]], "controls": {}}
+profile = {"schema": 3, "width": width, "height": height, "lcd": [*top, *bottom[::-1]], "controls": {}}
 preview_poses = {}
+# Sample the circular gate on a square grid. Edge samples are projected onto the gate.
+grid = 25
+steps = (grid - 1) // 2
+stick_samples = [(x/steps, y/steps) for y in range(-steps, steps+1) for x in range(-steps, steps+1)]
+preview_axes = {
+    "extend": ((0, 0), (-.64, .73), (.85, -.28)),
+    "turn": ((0, 0), (.71, .53), (-.53, -.76)),
+    "lift": ((0, 0), (-.27, -.88), (.46, .65)),
+}
 for name, _, _, kind in pieces:
     obj = controls[name]
     rest = [v.co.copy() for v in obj.data.vertices]
@@ -174,14 +183,22 @@ for name, _, _, kind in pieces:
     foot = [v for v in rest if v.dot(normal) < low + (high-low)*.12]
     pivot = sum(foot, Vector()) / len(foot)
     axis = normal if kind == "dial" else Vector((1, 0, 0))
-    count = {"stick": 65, "lever": 17, "hold": 9, "toggle": 9, "selector": 17, "press": 7, "dial": 25}[kind]
+    count = {"stick": grid*grid, "lever": 17, "hold": 9, "toggle": 9, "selector": 17, "press": 7, "dial": 25}[kind]
     if kind in {"lever", "toggle", "selector", "hold"}:
         joint = [v for v, depth in zip(rest, coordinates) if abs(depth-low-.0027) < .0015]
         assert len(joint) == 5, name
         pivot = sum(joint, Vector()) / len(joint)
 
-    def pose(fraction):
+    def pose(fraction, xy=None):
         direction = fraction * 2 - 1
+        rotation_axis = axis
+        if xy is not None:
+            x, y = xy
+            magnitude = math.hypot(x, y)
+            direction = min(1, magnitude)
+            # Camera right is -X. Rotate about the in-plane axes to move the
+            # full shaft in that direction while the base folds stay seated.
+            rotation_axis = (Vector((y, 0, 0)) + x * normal.cross(Vector((-1, 0, 0)))) / magnitude if magnitude else axis
         if kind == "press":
             # Leave the shared mounting seam seated on the face.
             return [v - normal * fraction * (.010 if name == "stop" else .003) *
@@ -198,29 +215,42 @@ for name, _, _, kind in pieces:
                 weight = max(0, min(1, (depth - low) / .0027))
             else:
                 weight = 1
-            result.append(pivot + Quaternion(axis, angle*direction*weight) @ (v-pivot))
+            result.append(pivot + Quaternion(rotation_axis, angle*direction*weight) @ (v-pivot))
         return result
 
-    poses = [pose(i/(count-1)) for i in range(count)]
-    neutral = .5 if kind in {"stick", "lever", "selector", "dial"} else 0
-    preview_poses[name] = (pose(neutral), pose(1 if name not in {"turn", "monitorLift"} else 0))
-    rect = bounds([project(v) for pose_vertices in poses for v in pose_vertices], 4)
+    if kind == "stick":
+        tip = [i for i, depth in enumerate(coordinates) if depth > high - .002]
+        grip = lambda positions: project(sum((positions[i] for i in tip), Vector()) / len(tip))
+        poses = [pose(.5, xy) for xy in stick_samples]
+        preview_poses[name] = [pose(.5, xy) for xy in preview_axes[name]]
+        rects = [bounds([project(v) for v in positions], 5) for positions in poses]
+        rect = [min(r[0] for r in rects), min(r[1] for r in rects),
+                max(r[2] for r in rects), max(r[3] for r in rects)]
+        profile["controls"][name] = {"hit": hit, "rect": rect, "count": count,
+            "grid": grid, "pivot": project(pivot), "frames": [
+                {"rect": r, "grip": grip(positions)} for r, positions in zip(rects, poses)]}
+    else:
+        poses = [pose(i/(count-1)) for i in range(count)]
+        neutral = .5 if kind in {"selector", "dial"} else 0
+        preview_poses[name] = [pose(neutral), pose(1), pose(0)]
+        rect = bounds([project(v) for pose_vertices in poses for v in pose_vertices], 4)
+        rects = [rect] * count
+        profile["controls"][name] = {"hit": hit, "rect": rect, "count": count}
     assert 0 <= rect[0] < rect[2] <= width and 0 <= rect[1] < rect[3] <= height, (name, rect)
     obj.hide_render = False
-    for i, pose_vertices in enumerate(poses):
+    for i, (pose_vertices, crop) in enumerate(zip(poses, rects)):
         for vertex, position in zip(obj.data.vertices, pose_vertices):
             vertex.co = position
         obj.data.update()
-        render(f"{name}-{i}", rect)
+        render(f"{name}-{i}", crop)
     obj.hide_render = True
-    profile["controls"][name] = {"hit": hit, "rect": rect, "count": count}
 (out / "tiller-544.json").write_text(json.dumps(profile, indent=2), encoding="utf-8")
 
 if preview_paths:
     base.is_holdout = False
     out = preview_paths[0]
     out.mkdir(parents=True, exist_ok=True)
-    for state, filename in enumerate(("neutral", "active")):
+    for state, filename in enumerate(("neutral", "diagonal", "retained")):
         for name, positions in preview_poses.items():
             obj = controls[name]
             obj.hide_render = False

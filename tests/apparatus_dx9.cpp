@@ -270,56 +270,84 @@ int main(int argc, char **argv) {
     assert(tiller::ui.speedIndex == 2);
     click(tiller::firstPage + 2);
     assert(tiller::ui.pageIndex == 2);
-    const auto p = mouseAt(8);
-    io.AddMousePosEvent(p.x,p.y);
-    io.AddMouseButtonEvent(0,true);
-    frame();
-    io.AddMousePosEvent(p.x,p.y-90);
-    frame();
-    assert(tiller::ui.target[8] == 1 && tiller::ui.pose[8] > .5f && tiller::ui.pose[8] < 1);
-    const float deflected = tiller::ui.pose[8];
-    io.AddMouseButtonEvent(0,false);
-    frame();
-    assert(tiller::ui.target[8] == .5f && tiller::ui.pose[8] < deflected && tiller::ui.pose[8] > .5f);
-
-    // Sample an intermediate input at two zoom levels, then close while held.
-    const auto intermediate = [&](float zoom) {
+    const auto drag = [&](ImVec2 p, float x, float y) {
+      io.AddMousePosEvent(p.x,p.y);
+      io.AddMouseButtonEvent(0,true);
+      frame();
+      const int held = tiller::ui.held;
+      const float travel = tiller::ui.dragTravel;
+      io.AddMousePosEvent(p.x+travel*x,p.y-travel*y);
+      frame();
+      io.AddMouseButtonEvent(0,false);
+      frame();
+      return held;
+    };
+    for (float zoom : {1.f,1.5f}) {
       tiller::ui = tiller::Session{};
       tiller::ui.fade = 1;
       tiller::ui.zoom = tiller::ui.zoomGoal = zoom;
-      const auto center = mouseAt(8);
-      const ImVec2 stick{800+(center.x-800)*zoom,450+(center.y-450)*zoom};
-      io.AddMousePosEvent(stick.x,stick.y);
+      const auto center = mouseAt(tiller::firstStick);
+      const ImVec2 grip{800+(center.x-800)*zoom,450+(center.y-450)*zoom};
+      assert(drag(grip,.36f,.48f) == tiller::firstStick);
+      const auto first = tiller::ui.axes[0];
+      assert(std::abs(first.x-.36f) < .03f && std::abs(first.y-.48f) < .03f);
+      assert(tiller::ui.axes[1].x == 0 && tiller::ui.axes[2].y == 0);
+      const auto last = io.MousePos;
       io.AddMouseButtonEvent(0,true);
       frame();
-      assert(tiller::ui.held == 8);
-      io.AddMousePosEvent(stick.x,stick.y-tiller::ui.dragTravel*.25f);
+      assert(tiller::ui.held == tiller::firstStick);
+      assert(tiller::ui.axes[0].x == first.x && tiller::ui.axes[0].y == first.y);
+      io.AddMousePosEvent(last.x+tiller::ui.dragTravel,last.y-tiller::ui.dragTravel);
       frame();
-      const float position = tiller::ui.target[8];
-      assert(std::abs(position-.75f) < .02f);
-      tiller::close();
-      assert(tiller::ui.held == -1 && tiller::ui.target[8] == .5f);
       io.AddMouseButtonEvent(0,false);
       frame();
-      return position;
-    };
-    assert(std::abs(intermediate(1.f)-intermediate(1.5f)) < .02f);
-    tiller::ui = tiller::Session{};
-    tiller::ui.fade = 1;
-    click(1);
-    assert(tiller::ui.target[1] == 1);
-    const auto power = mouseAt(4);
-    io.AddMousePosEvent(power.x,power.y);
-    io.AddMouseButtonEvent(0,true);
-    frame();
-    assert(tiller::ui.target[4] == 1);
-    io.AddMouseButtonEvent(0,false);
-    frame();
-    assert(tiller::ui.target[4] == 0 && tiller::ui.target[1] == 1);
+      const auto saturated = tiller::ui.axes[0];
+      assert(std::abs(std::hypot(saturated.x,saturated.y)-1) < .001f);
+    }
 
+    tiller::Vehicle truckA{}, truckB{};
+    truckA.root = rootFrame; truckA.clump = console; truckA.generation = 1;
+    truckB.root = rear; truckB.clump = stick; truckB.generation = 2;
+    tiller::restorePositions(rootFrame,truckA);
+    tiller::ui.fade = 1;
+    assert(drag(mouseAt(8),-.36f,.44f) == 8);
+    const auto retainedAxes = tiller::ui.axes[0];
+    for (unsigned index : {4u,5u,6u,7u}) {
+      click(index);
+      assert(tiller::ui.target[index] == 1);
+      assert(drag(mouseAt(index),.45f,0) == int(index));
+      assert(tiller::ui.target[index] == 1);
+      assert(drag(mouseAt(index),0,-.50f) == int(index));
+      assert(tiller::ui.target[index] == 0);
+      assert(drag(mouseAt(index),0,.30f) == int(index));
+      assert(tiller::ui.target[index] == 1);
+    }
+    tiller::opened = rootFrame;
+    tiller::close();
+    tiller::restorePositions(rear,truckB);
+    assert(tiller::ui.axes[0].x == 0 && tiller::ui.target[5] == 0);
+    tiller::restorePositions(rootFrame,truckA);
+    assert(tiller::ui.axes[0].x == retainedAxes.x && tiller::ui.axes[0].y == retainedAxes.y);
+    assert(tiller::ui.target[4] == 1 && tiller::ui.target[7] == 1);
+    const auto center = mouseAt(tiller::firstStick);
+    tiller::ui.fade = 1;
+    assert(drag(center,-retainedAxes.x,-retainedAxes.y) == tiller::firstStick);
+    assert(std::hypot(tiller::ui.axes[0].x,tiller::ui.axes[0].y) < .025f);
+    // A new pool generation must not inherit the old vehicle position.
+    ++truckA.generation;
+    tiller::restorePositions(rootFrame,truckA);
+    assert(tiller::ui.axes[0].x == 0 && tiller::ui.target[4] == 0);
+    tiller::ui.fade = 1;
+    assert(drag(mouseAt(8),.22f,.26f) == 8);
+    // Invalidate the previous click timing, then click twice on the same handle.
+    for (int i = 0; i < 30; ++i)
+      frame();
+    click(8);
+    click(8);
+    assert(tiller::ui.axes[0].x == 0 && tiller::ui.axes[0].y == 0);
 
   }
-  for (int view = 0; view < (hasTiller ? 39 : 36); ++view) {
+  for (int view = 0; view < (hasTiller ? 43 : 36); ++view) {
     I::GetIO().DisplaySize = {1600,900};
     I::GetIO().DeltaTime = 1.f/60;
     ImGui_ImplDX9_NewFrame();
@@ -384,14 +412,16 @@ int main(int argc, char **argv) {
       if (view == 36) {
         drawPrompt(true,.66f,true);
       } else {
-        if (view == 38) {
-          tiller::ui.pageIndex = 1;
+        if (view >= 38) {
+          tiller::ui.pageIndex = view-38;
           tiller::ui.speedIndex = 2;
           tiller::ui.pose[tiller::speed] = tiller::ui.target[tiller::speed] = 1.f;
-          tiller::ui.pose[8] = tiller::ui.target[8] = 1.f;
-          tiller::ui.pose[9] = tiller::ui.target[9] = 0.f;
-          tiller::ui.pose[10] = tiller::ui.target[10] = 1.f;
+          tiller::ui.stickPose = tiller::ui.axes = {{{-.64f,.73f},{.71f,.53f},{-.27f,-.88f}}};
+          for (unsigned index : {0u,1u,4u,5u,7u})
+            tiller::ui.pose[index] = tiller::ui.target[index] = 1.f;
         }
+        panelBackground = 0;
+        panelDimming = 0;
         tiller::draw(true);
       }
     } else if (view != 2) {
@@ -461,7 +491,7 @@ int main(int argc, char **argv) {
       "manual","dashboard","hydraulic","governor","services","tutorial","modules","references","left-label-zoom","right-label-zoom","gauge-zoom","discharge-zoom","discharge-mid-zoom","discharge-moving","knob-rotated","driver-discharge","driver-discharge-moving","primer"};
     const S name = view<23 ? names[view] : view<=33 ? "psi-"+std::to_string(50*(view-23)) :
                    view==34 ? "plates-left" : view==35 ? "plates-right" :
-                   view==36 ? "tiller-prompt" : view==37 ? "tiller-panel" : "tiller-active";
+                   view==36 ? "tiller-prompt" : view==37 ? "tiller-panel" : "tiller-page-"+std::to_string(view-37);
     std::ofstream file(output / (name + ".ppm"), std::ios::binary);
     file << "P6\n1600 900\n255\n";
     for (int y = 0; y < 900; ++y) {

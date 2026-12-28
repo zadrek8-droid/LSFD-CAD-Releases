@@ -1,3 +1,9 @@
+## LSFD CAD V1.1.3
+
+- Emergency Hydraulic Power y los tres selectores de Nozzle Control usan dos posiciones de palanca retenidas.
+- Los tres joysticks se arrastran en dos ejes con l?mite circular. Conservan su posici?n por veh?culo y se centran manualmente o con doble clic.
+- La pantalla Pierce muestra los valores y estados de los mandos en cinco p?ginas. [Controles, renders y verificaciones](docs/release-v1.1.3.md).
+
 ## LSFD CAD V1.1.2
 
 - Fondo negro o entorno visible con la opacidad de `[Apparatus]`, transiciones suaves y ajuste desde la consola.
