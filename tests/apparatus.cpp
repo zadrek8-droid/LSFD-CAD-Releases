@@ -1,8 +1,45 @@
 #include "../client/apparatus/picking.h"
 #include "../client/apparatus/panel_math.h"
+#include "../client/apparatus/aerial_544.h"
 #include <array>
 #include <cassert>
+static void checkAerialMotion() {
+  using namespace aerial544;
+  Motion coarse, fine, other;
+  const std::array<float,3> command{.8f, -.6f, .5f};
+  for (int i = 0; i < 30; ++i)
+    coarse.step(command,1.f/30,1,false);
+  for (int i = 0; i < 120; ++i)
+    fine.step(command,1.f/120,1,false);
+  assert(std::abs(coarse.extension-fine.extension) < .0001f);
+  assert(std::abs(coarse.rotation-fine.rotation) < .0001f);
+  assert(std::abs(coarse.elevation-fine.elevation) < .0001f);
+  assert(other.extension == 0 && other.rotation == 0 && other.elevation == 0);
+  const auto previous = coarse;
+  coarse.step(command,.03f,2,true);
+  coarse.step({},.03f,2,false);
+  assert(coarse.extension == previous.extension && coarse.rotation == previous.rotation &&
+         coarse.elevation == previous.elevation);
+  assert((coarse.movement == std::array<int,3>{}));
+  for (int i = 0; i < 300; ++i)
+    coarse.step({1,1,1},.03f,2,false);
+  assert(coarse.extension == 1 && coarse.elevation == liftTravel);
+  assert(coarse.rotation == 70 && (coarse.movement == std::array<int,3>{}));
+  assert(std::abs(coarse.length()-19.7742f) < .001f);
+  assert(mainEnd - (middleStart + middleTravel) >= railOverlap-.0001f);
+  assert(middleEnd - (tipStart + tipTravel) >= railOverlap-.0001f);
+  const Matrix identity{{1,0,0},0,{0,1,0},0,{0,0,1},0,{},0};
+  Matrix elevation = identity;
+  elevation.position = {0,-.16f,.75f};
+  const auto transformed = pose({identity,elevation,identity,identity},coarse);
+  assert(transformed[0].position.y == 0 && transformed[1].position.y == -.16f);
+  assert(transformed[1].forward.z > 0);
+  assert(transformed[2].position.y == middleTravel && transformed[3].position.y == tipTravel);
+  assert(std::abs(mdt::dot(transformed[1].forward, transformed[1].up)) < .0001f);
+}
+
 int main() {
+  checkAerialMotion();
   using namespace apparatusCad;
   const pumpPanel::Zone left{-1.10f,-.1416f,.1736f,.6153f};
   const pumpPanel::Zone right{1.0689f,-.1115f,.0664f,.5367f};

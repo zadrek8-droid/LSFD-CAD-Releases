@@ -23,4 +23,5 @@
 - [REGRESSION_TESTS](./REGRESSION_TESTS.md)
 - [TROUBLESHOOTING](./TROUBLESHOOTING.md)
 - [Panel de aeroescala V1.1.2](./release-v1.1.2.md)
+- [Aeroescala funcional V1.2](./release-v1.2.0.md)
 - [Mandos de aeroescala V1.1.3](./release-v1.1.3.md)

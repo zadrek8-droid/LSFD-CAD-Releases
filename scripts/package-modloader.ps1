@@ -6,6 +6,7 @@ param(
   [string]$Engine11Config = "",
   [string]$Engine11Model = "",
   [string]$ApparatusAssets = "",
+  [string]$LocalFirela = "",
   [string]$SevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
 )
 
@@ -108,7 +109,14 @@ foreach ($ext in 'dff','txd') {
   Copy-Item -LiteralPath "$engineSource/firetruk.$ext" -Destination $engineTarget
 }
 $truck = Join-Path $modelRoot 'LSFD Truck 11'
-if (Test-Path -LiteralPath $truck -PathType Container) {
+if ($LocalFirela) {
+  $firelaSource = (Resolve-Path -LiteralPath $LocalFirela).Path
+  $firelaTarget = Join-Path $Output 'modloader/LSFD Truck 11'
+  New-Item -ItemType Directory -Path $firelaTarget -Force | Out-Null
+  foreach ($ext in 'dff','txd') {
+    Copy-Item -LiteralPath "$firelaSource/firela.$ext" -Destination $firelaTarget
+  }
+} elseif (Test-Path -LiteralPath $truck -PathType Container) {
   Copy-Item -LiteralPath $truck -Destination (Join-Path $Output 'modloader') -Recurse
 }
 $radio = Join-Path $data 'Resources/Radio'

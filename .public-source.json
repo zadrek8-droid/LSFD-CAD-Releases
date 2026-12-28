@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "6c27384c59594e95506ee2ec6bd92a7f267e9c46",
+  "sourceCommit": "45957d1bb7609caf6c17c50c43a3afc9d8d37bad",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -14,6 +14,7 @@
     "README.md",
     "SECURITY.md",
     "build.ps1",
+    "client/apparatus/aerial_544.h",
     "client/apparatus/frames.inc",
     "client/apparatus/gauge_407.h",
     "client/apparatus/instruments.h",
@@ -111,6 +112,7 @@
     "docs/release-v1.1.1.md",
     "docs/release-v1.1.2.md",
     "docs/release-v1.1.3.md",
+    "docs/release-v1.2.0.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -129,6 +131,7 @@
     "scripts/vehicle/apparatus/led_mesh_407.py",
     "scripts/vehicle/apparatus/mesh.py",
     "scripts/vehicle/apparatus/pack_407.py",
+    "scripts/vehicle/apparatus/preview_aerial_544.py",
     "scripts/vehicle/apparatus/profiles.py",
     "scripts/vehicle/apparatus/project_labels_407.py",
     "scripts/vehicle/apparatus/pump.py",

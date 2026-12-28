@@ -7,6 +7,8 @@ struct Frames {
   BYTE *turntable = nullptr, *base = nullptr, *console = nullptr, *stick = nullptr;
   BYTE *donorTurn = nullptr, *donorBase = nullptr, *donorConsole = nullptr;
   BYTE *donorBoom = nullptr, *donorLadder = nullptr, *kingpin = nullptr;
+  std::array<BYTE *,4> aerial{};
+  BYTE *middleMesh = nullptr, *tipMesh = nullptr;
 };
 struct Profile {
   const char *name = nullptr;
@@ -21,6 +23,10 @@ struct Vehicle {
   short model = 0;
   BYTE generation = 0;
   Profile profile;
+  aerial544::Motion motion;
+  std::array<Matrix,4> rest{};
+  Vec openedFoot{};
+  bool poweredAerial = false;
   const char *reason = nullptr;
 };
 inline std::map<void *, Vehicle> vehicles;
@@ -38,13 +44,32 @@ inline BYTE *__cdecl findFrames(BYTE *frame, void *context) {
     if (!strcmp(name,"ladder_control")) frames.donorConsole = frame;
     if (!strcmp(name,"ladder_aereal")) frames.donorBoom = frame;
     if (!strcmp(name,"ladder")) frames.donorLadder = frame;
+    if (!strcmp(name,"ladder_rotation")) frames.aerial[0] = frame;
+    if (!strcmp(name,"ladder_elevation")) frames.aerial[1] = frame;
+    if (!strcmp(name,"ladder_slide_02")) frames.aerial[2] = frame;
+    if (!strcmp(name,"frame_2")) frames.aerial[3] = frame;
+    if (!strcmp(name,"ladder_section_02")) frames.middleMesh = frame;
+    if (!strcmp(name,"forks")) frames.tipMesh = frame;
     if (!strcmp(name,"tiller_kingpin")) frames.kingpin = frame;
   }
   reinterpret_cast<void *(__cdecl *)(void *, Callback, void *)>(0x7F0DC0)(frame,findFrames,context);
   return frame;
 }
 
+inline bool matchesAerial(const Frames &frames) {
+  const auto childOf = [](BYTE *child, BYTE *parent) {
+    return child && parent && at<BYTE *>(child,4) == parent;
+  };
+  const auto &f = frames.aerial;
+  return childOf(f[1],f[0]) && childOf(f[2],f[1]) && childOf(f[3],f[2]) &&
+         childOf(frames.middleMesh,f[2]) && childOf(frames.tipMesh,f[3]) &&
+         childOf(frames.donorBoom,f[1]) && childOf(frames.donorBase,f[0]) &&
+         childOf(frames.donorTurn,f[0]) && childOf(frames.donorConsole,f[0]);
+}
+
 inline Profile matchProfile(const Frames &frames, BYTE *root) {
+  if (matchesAerial(frames))
+    return {"Apparatus base / aeroescala",frames.aerial[0],firelaDeck};
   if (frames.donorBase && frames.donorTurn && frames.donorConsole && frames.donorBoom &&
       frames.donorLadder && frames.kingpin &&
       at<BYTE *>(frames.donorBase,4) == frames.donorBoom &&
@@ -124,11 +149,13 @@ inline void scanNearby(Vec pedestrian) {
     if (slot & 0x80)
       continue;
     auto car = pool.objects + size_t(i)*slotSize;
+    const auto cached = vehicles.find(car);
     auto world = at<Matrix *>(car,0x14);
     if (!world)
       continue;
     const auto delta = world->position - pedestrian;
-    if (!(dot(delta,delta) <= 19.f*19.f))
+    const bool nearby = dot(delta,delta) <= 19.f*19.f;
+    if (!nearby && cached == vehicles.end())
       continue;
     auto clump = at<BYTE *>(car,0x18);
     if (!clump)
@@ -139,6 +166,9 @@ inline void scanNearby(Vec pedestrian) {
     auto root = at<BYTE *>(clump,4);
     if (!root)
       continue;
+    if (!nearby && (cached->second.generation != slot || cached->second.clump != clump ||
+                    cached->second.root != root))
+      continue;
     auto &vehicle = vehicles[car];
     if (vehicle.clump != clump || vehicle.root != root || vehicle.generation != slot) {
       vehicle = {};
@@ -147,11 +177,17 @@ inline void scanNearby(Vec pedestrian) {
       vehicle.generation = slot;
       findFrames(root,&vehicle.frames);
       vehicle.profile = matchProfile(vehicle.frames,root);
+      vehicle.poweredAerial = matchesAerial(vehicle.frames);
+      if (vehicle.poweredAerial)
+        for (unsigned axis = 0; axis < vehicle.rest.size(); ++axis)
+          vehicle.rest[axis] = at<Matrix>(vehicle.frames.aerial[axis],16);
     }
     vehicle.seen = true;
     vehicle.model = at<short>(car,0x22);
     vehicle.world = vehicle.platform = *world;
-    if (!vehicle.profile.name)
+    if (!nearby)
+      vehicle.reason = "Vehiculo fuera de alcance";
+    else if (!vehicle.profile.name)
       vehicle.reason = "Jerarquia del Tiller ausente";
     else if (!platformWorld(vehicle.profile.anchor,root,vehicle.platform))
       vehicle.reason = "Cadena de matrices de cad_turn invalida";

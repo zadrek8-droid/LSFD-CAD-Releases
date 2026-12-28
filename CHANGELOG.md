@@ -1,3 +1,9 @@
+## LSFD CAD V1.2
+
+- Aeroescala local del Tiller con giro, elevación y extensión telescópica proporcional.
+- Pantalla Pierce con longitud, extensión, ángulos, velocidad, parada y dirección de movimiento.
+- Punto de operación ligado a la plataforma y poses independientes por vehículo.
+
 ## LSFD CAD V1.1.3
 
 - Emergency Hydraulic Power y los tres selectores de Nozzle Control usan dos posiciones de palanca retenidas.

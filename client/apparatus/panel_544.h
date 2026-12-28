@@ -20,9 +20,9 @@ inline constexpr Control controls[] = {
     {"extend", "Joystick / Extension", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
     {"turn", "Joystick / Giro", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
     {"lift", "Joystick / Elevacion", "Arrastra en cualquier direccion. Doble clic para centrar.", joystick, grid*grid},
-    {"page1", "Pantalla / Extension", "Muestra la posicion del joystick de extension.", page, 7},
-    {"page2", "Pantalla / Giro", "Muestra la posicion del joystick de giro.", page, 7},
-    {"page3", "Pantalla / Elevacion", "Muestra la posicion del joystick de elevacion.", page, 7},
+    {"page1", "Pantalla / Extension", "Muestra la longitud y extension de la escala.", page, 7},
+    {"page2", "Pantalla / Giro", "Muestra el angulo de giro de la plataforma.", page, 7},
+    {"page3", "Pantalla / Elevacion", "Muestra el angulo de elevacion de la escala.", page, 7},
     {"page4", "Pantalla / Sistema", "Muestra velocidad, luces, parada y respaldo.", page, 7},
     {"page5", "Pantalla / Nozzle", "Muestra la posicion de los interruptores del monitor.", page, 7},
     {"volume", "Volume", "Mantener y arrastrar para ajustar el volumen local.", dial, 25},
@@ -201,8 +201,7 @@ inline bool load() {
 
 #include "interaction_544.h"
 
-// Retained panel positions are display state only. A future vehicle controller
-// must derive commands from a separate, explicitly armed input path.
+// Retained positions are separate from commands armed by an active drag.
 struct Positions {
   std::array<float, std::size(controls)> target{};
   std::array<ImVec2, 3> axes{};
@@ -280,7 +279,7 @@ inline ImVec2 projectedGrip(const Sprite &sprite, ImVec2 axes) {
 }
 
 template<class Point>
-inline void display(ImDrawList &draw, Point point) {
+inline void display(ImDrawList &draw, Point point, const Vehicle *vehicle) {
   const auto &q = assets->lcd;
   const auto a = point({q[0][0], q[0][1]}), b = point({q[1][0], q[1][1]});
   const auto c = point({q[2][0], q[2][1]}), d = point({q[3][0], q[3][1]});
@@ -297,23 +296,31 @@ inline void display(ImDrawList &draw, Point point) {
   static constexpr const char *pages[] = {"EXTENSION", "GIRO", "ELEVACION", "SISTEMA", "NOZZLE"};
   static constexpr const char *tabs[] = {"EXT", "GIRO", "ELEV", "SIS", "NOZ"};
   text(16, 12, 21, pages[ui.pageIndex], true);
-  text(243, 13, 17, "MANDOS LOCALES", true);
+  text(243, 13, 17, "PIERCE AERIAL", true);
   draw.AddLine({16,39},{424,39},panelColor(97,156,168,ui.fade),2);
   if (ui.pageIndex < 3) {
-    const auto axes = ui.axes[ui.pageIndex];
-    const int percent = std::lround(100*std::hypot(axes.x,axes.y));
-    constexpr const char *directions[] = {"DER", "ADEL-DER", "ADELANTE", "ADEL-IZQ",
-                                          "IZQ", "ATRAS-IZQ", "ATRAS", "ATRAS-DER"};
-    const unsigned sector = unsigned(std::lround(std::atan2(axes.y,axes.x) *
-                                                  (4.f/3.14159265f))+8) % 8;
-    char values[44];
-    std::snprintf(values,sizeof(values),"X %+.2f   Y %+.2f",axes.x,axes.y);
-    text(16, 47, 25, values);
-    text(16, 80, 22, std::to_string(percent) + "%    " + (percent ? directions[sector] : "NEUTRAL"));
-    draw.AddRectFilled({16,120},{424,132},panelColor(42,64,70,ui.fade));
-    if (percent)
-      draw.AddRectFilled({16,120},{16+408*percent*.01f,132},panelColor(158,221,232,ui.fade));
-    text(16, 138, 15, "POSICION DEL MANDO", true);
+    if (vehicle && vehicle->poweredAerial) {
+      const auto &motion = vehicle->motion;
+      char values[60];
+      if (ui.pageIndex == 0)
+        std::snprintf(values,sizeof(values),"%.2f m    %.0f%%",motion.length(),motion.extension*100);
+      else if (ui.pageIndex == 1)
+        std::snprintf(values,sizeof(values),"%+.1f deg",motion.rotation);
+      else
+        std::snprintf(values,sizeof(values),"%.1f deg",motion.elevation+aerial544::stowedElevation);
+      text(16, 47, 25, values);
+      constexpr const char *direction[3][2] = {{"RETRACT","EXTEND"},{"LEFT","RIGHT"},{"LOWER","RAISE"}};
+      const int moving = motion.movement[ui.pageIndex];
+      text(16, 83, 20, moving ? direction[ui.pageIndex][moving > 0] : "HOLD");
+      if (ui.pageIndex == 0) {
+        draw.AddRectFilled({16,115},{424,126},panelColor(42,64,70,ui.fade));
+        if (motion.extension > 0)
+          draw.AddRectFilled({16,115},{16+408*motion.extension,126},panelColor(158,221,232,ui.fade));
+      }
+    } else {
+      text(16, 49, 22, "AEROESCALA NO DISPONIBLE");
+    }
+    text(16, 137, 16, S(speedNames[ui.speedIndex]) + "   |   EMERG STOP " + status(ui.target[0]));
   } else if (ui.pageIndex == 3) {
     text(16, 49, 22, S("AERIAL SPEED   ") + speedNames[ui.speedIndex]);
     text(16, 79, 18, S("EMERG STOP   ") + status(ui.target[0]));
@@ -338,7 +345,7 @@ inline void display(ImDrawList &draw, Point point) {
   }
 }
 
-inline void draw(bool live) {
+inline void draw(bool live, Vehicle *vehicle = nullptr) {
   if (!assets || (!live && ui.fade < .01f))
     return;
   const auto &io = I::GetIO();
@@ -446,6 +453,7 @@ inline void draw(bool live) {
       const ImVec2 moved{ui.startAxes.x+(mouse.x-ui.start.x)/travel,ui.startAxes.y+delta/travel};
       auto &axes = ui.axes[ui.held-firstStick];
       axes = circular(moved);
+      ui.dragged = true;
       ui.start = mouse;
       ui.startAxes = axes;
       if (std::hypot(axes.x,axes.y) < .025f)
@@ -472,6 +480,25 @@ inline void draw(bool live) {
     if (!down)
       ui.held = -1;
   }
+  if (live && vehicle && vehicle->poweredAerial) {
+    std::array<float,3> command{};
+    if (ui.held >= firstStick && ui.held < firstStick+3 && ui.dragged) {
+      const unsigned axis = ui.held-firstStick;
+      const auto &grip = ui.axes[axis];
+      command[axis] = axis == 1 ? grip.x : grip.y;
+    }
+    auto &motion = vehicle->motion;
+    motion.step(command,io.DeltaTime,ui.speedIndex,ui.target[0] > .5f);
+    if (motion.movement[0] || motion.movement[1] || motion.movement[2]) {
+      const auto transforms = aerial544::pose(vehicle->rest,motion);
+      for (unsigned i = 0; i < transforms.size(); ++i) {
+        auto &matrix = at<Matrix>(vehicle->frames.aerial[i],16);
+        matrix = transforms[i];
+        matrix.flags &= ~0x20000u; // rwMATRIXINTERNALIDENTITY
+      }
+      reinterpret_cast<void (__cdecl *)(void *)>(0x7F0910)(vehicle->frames.aerial[0]);
+    }
+  }
   auto &list = *I::GetForegroundDrawList();
   list.AddRectFilled({0,0},screen,panelBackground ? panelColor(0,0,0,ui.fade) :
                       panelColor(7,10,13,panelDimming*.01f*ui.fade));
@@ -480,7 +507,7 @@ inline void draw(bool live) {
                   {0,0},{1,1},panelColor(255,255,255,ui.fade));
   };
   image(assets->base,{0,0,width,height});
-  display(list, point);
+  display(list, point, vehicle);
   for (unsigned i = 0; i < std::size(controls); ++i) {
     auto &sprite = assets->sprites[i];
     const auto kind = controls[i].kind;
@@ -553,12 +580,15 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
   const Vec player = onFoot ? matrix->position : Vec{};
   if (onFoot)
     scanNearby(player);
-  else
-    vehicles.clear();
   if (opened) {
     const auto it = vehicles.find(opened);
-    const bool valid = it != vehicles.end() && it->second.clump == openedClump &&
-                       !it->second.reason && !operatorZone(it->second.platform,player,it->second.profile.foot).blocked;
+    const auto identity = retained.find(opened);
+    const bool valid = onFoot && it != vehicles.end() && identity != retained.end() &&
+                       it->second.clump == openedClump && it->second.root == identity->second.root &&
+                       it->second.generation == identity->second.generation && !it->second.reason &&
+                       (!operatorZone(it->second.platform,player,it->second.profile.foot).blocked ||
+                        (it->second.poweredAerial &&
+                         !operatorZone(it->second.world,player,it->second.openedFoot).blocked));
     if (debug)
       diagnostics(it == vehicles.end() ? nullptr : &it->second,player,
                   valid ? "Panel abierto" : "Fuera de la zona o vehiculo no disponible");
@@ -566,11 +596,15 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
       close();
       resetHold();
     }
-    draw(opened != nullptr);
+    draw(opened != nullptr, opened ? &it->second : nullptr);
     return true;
   }
   if (ui.fade >= .01f)
     draw(false);
+  if (!onFoot) {
+    hold = nullptr;
+    return false;
+  }
   const bool key = (GetAsyncKeyState('E') & 0x8000) != 0;
   if (!key)
     waitForKeyUp = false;
@@ -625,7 +659,9 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
     apparatusOwns = true;
     opened = candidate;
     openedClump = clump;
-    restorePositions(candidate, vehicles.at(candidate));
+    auto &vehicle = vehicles.at(candidate);
+    vehicle.openedFoot = localOffset(vehicle.world,vehicle.platform.transform(vehicle.profile.foot));
+    restorePositions(candidate,vehicle);
     resetHold();
   }
   return true;
