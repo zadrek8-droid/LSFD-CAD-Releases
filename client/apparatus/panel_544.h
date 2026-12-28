@@ -113,70 +113,7 @@ inline bool load() {
   return assets != nullptr;
 }
 
-struct Vehicle {
-  BYTE *root = nullptr, *turntable = nullptr, *console = nullptr;
-  void *clump = nullptr;
-  Matrix platform{};
-  ULONGLONG seen = 0;
-  bool stationary = false;
-};
-inline std::map<void *, Vehicle> vehicles;
-inline BYTE *__cdecl findFrames(BYTE *frame, void *context) {
-  auto &vehicle = *static_cast<Vehicle *>(context);
-  const auto name = reinterpret_cast<char *(__cdecl *)(void *)>(0x72FB30)(frame);
-  if (name && !strcmp(name, "cad_turn"))
-    vehicle.turntable = frame;
-  if (name && !strcmp(name, "cad_console"))
-    vehicle.console = frame;
-  reinterpret_cast<void *(__cdecl *)(void *, Callback, void *)>(0x7F0DC0)(frame, findFrames, context);
-  return frame;
-}
-inline Matrix compose(const Matrix &parent, const Matrix &child) {
-  return {parent.direction(child.right), 0, parent.direction(child.forward), 0,
-          parent.direction(child.up), 0, parent.transform(child.position), 0};
-}
-inline void observe(void *car, void *clump, BYTE *rootFrame, Matrix world, ULONGLONG now) {
-  auto &vehicle = vehicles[car];
-  if (vehicle.root != rootFrame || vehicle.clump != clump || now - vehicle.seen > 1000) {
-    vehicle = {};
-    vehicle.root = rootFrame;
-    vehicle.clump = clump;
-    findFrames(rootFrame, &vehicle);
-  }
-  vehicle.seen = now;
-  vehicle.stationary = false;
-  if (!vehicle.console || !vehicle.turntable || at<BYTE *>(vehicle.console, 4) != vehicle.turntable)
-    return;
-  // RwFrame parent links carry the existing hitch and rear-base transforms.
-  std::array<Matrix, 8> chain{};
-  unsigned depth = 0;
-  auto frame = vehicle.turntable;
-  while (frame && frame != rootFrame && depth < chain.size()) {
-    chain[depth++] = at<Matrix>(frame, 16);
-    frame = at<BYTE *>(frame, 4);
-  }
-  if (frame != rootFrame)
-    return;
-  while (depth)
-    world = compose(world, chain[--depth]);
-  vehicle.platform = world;
-  const Vec speed = at<Vec>(car, 0x44);
-  vehicle.stationary = dot(speed, speed) < .0001f;
-}
-inline float distanceToConsole(const Vehicle &vehicle, BYTE *ped, ULONGLONG now) {
-  const auto matrix = ped ? at<Matrix *>(ped, 0x14) : nullptr;
-  if (!matrix || !(at<float>(ped, 0x540) > 0) || !vehicle.stationary || now - vehicle.seen > 450)
-    return -1;
-  // ray cast on cad_base facing cad_console, in cad_turn local space.
-  constexpr Vec deck{-1.16f, -.15f, .116025f};
-  const auto delta = matrix->position - vehicle.platform.transform(deck);
-  const float x = dot(delta, vehicle.platform.right), y = dot(delta, vehicle.platform.forward);
-  const float z = dot(delta, vehicle.platform.up);
-  const float range = x*x + y*y;
-  // The existing firela collision roof is 0.347 m below the visible deck.
-  // Include the standing ped origin at both surfaces, inside the deck footprint.
-  return range <= .27f*.27f && z >= .48f && z <= 1.22f ? range : -1.f;
-}
+#include "interaction_544.h"
 
 struct Session {
   std::array<float, std::size(controls)> target{}, pose{};
@@ -360,11 +297,22 @@ inline void draw(bool live) {
   }
 }
 
-inline bool tick(BYTE *ped, ULONGLONG now) {
+inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
+  const auto matrix = ped ? at<Matrix *>(ped,0x14) : nullptr;
+  const bool onFoot = matrix && at<float>(ped,0x540) > 0;
+  const Vec player = onFoot ? matrix->position : Vec{};
+  if (onFoot)
+    scanNearby(player);
+  else
+    vehicles.clear();
   if (opened) {
     const auto it = vehicles.find(opened);
-    if (!safe || !apparatusOwns || it == vehicles.end() || it->second.clump != openedClump ||
-        distanceToConsole(it->second,ped,now) < 0) {
+    const bool valid = it != vehicles.end() && it->second.clump == openedClump &&
+                       !it->second.reason && !operatorZone(it->second.platform,player,it->second.profile.foot).blocked;
+    if (debug)
+      diagnostics(it == vehicles.end() ? nullptr : &it->second,player,
+                  valid ? "Panel abierto" : "Fuera de la zona o vehiculo no disponible");
+    if (!safe || !apparatusOwns || !valid) {
       close();
       resetHold();
     }
@@ -377,17 +325,37 @@ inline bool tick(BYTE *ped, ULONGLONG now) {
   if (!key)
     waitForKeyUp = false;
   void *candidate = nullptr;
-  float best = 1.f;
-  if (ped && !safe)
-    for (const auto &[car, vehicle] : vehicles) {
-      const float distance = distanceToConsole(vehicle,ped,now);
-      if (distance >= 0 && distance < best) {
-        candidate = car;
-        best = distance;
-      }
+  const Vehicle *nearest = nullptr;
+  float best = 100.f, nearestDistance = 100.f;
+  const char *blocked = onFoot ? "Sin vehiculos cercanos" : "Jugador no disponible a pie";
+  for (const auto &[car,vehicle] : vehicles) {
+    const auto zone = operatorZone(vehicle.platform,player,vehicle.profile.foot);
+    const float distance = vehicle.profile.name ? zone.distance :
+                           std::sqrt(dot(player-vehicle.world.position,player-vehicle.world.position));
+    if ((!nearest || (vehicle.profile.name && !nearest->profile.name) ||
+         (bool(vehicle.profile.name) == bool(nearest->profile.name) && distance < nearestDistance))) {
+      nearest = &vehicle;
+      nearestDistance = distance;
+      blocked = vehicle.reason ? vehicle.reason : zone.blocked;
     }
+    if (!vehicle.reason && !zone.blocked && distance < best) {
+      candidate = car;
+      best = distance;
+    }
+  }
   SampFocus focus;
-  if (!candidate || !focus.sample() || focus.busy || focus.mode != 0 || !load()) {
+  if (candidate) {
+    nearest = &vehicles.at(candidate);
+    if (safe || !focus.sample() || focus.busy || focus.mode != 0)
+      blocked = "Entrada ocupada o SA-MP no disponible";
+    else if (!load())
+      blocked = "Perfil visual Blender544 ausente, invalido o no cargado";
+    else
+      blocked = nullptr;
+  }
+  if (debug)
+    diagnostics(nearest,player,blocked);
+  if (!candidate || blocked) {
     hold = nullptr;
     return false;
   }

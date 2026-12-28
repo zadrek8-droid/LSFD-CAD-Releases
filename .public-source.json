@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "451679630fefdf055b49d65253ff6f532401cda2",
+  "sourceCommit": "9c78b09d9a803c0941b30ada281adc8e16b37235",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -17,6 +17,7 @@
     "client/apparatus/frames.inc",
     "client/apparatus/gauge_407.h",
     "client/apparatus/instruments.h",
+    "client/apparatus/interaction_544.h",
     "client/apparatus/label_projection_407.inc",
     "client/apparatus/label_readability_407.h",
     "client/apparatus/panel_407.h",
@@ -107,6 +108,7 @@
     "docs/licenses/ModelExtras.txt",
     "docs/release-v1.0.5.7.md",
     "docs/release-v1.1.0.md",
+    "docs/release-v1.1.1.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",

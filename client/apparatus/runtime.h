@@ -196,10 +196,8 @@ inline void observe(void *car) {
   if (!rootFrame)
     return;
   const short model = at<short>(car, 0x22);
-  if (model == 544) {
+  if (model == 544)
     articulate(car, rootFrame, *matrix, now);
-    tiller::observe(car, object, rootFrame, *matrix, now);
-  }
   if (model != 407)
     return;
   if (!enabled || !supported || !online)
@@ -328,16 +326,14 @@ inline void tick() {
     else
       ++it;
   }
-  for (auto it = tiller::vehicles.begin(); it != tiller::vehicles.end();) {
-    if (now - it->second.seen > 1000)
-      it = tiller::vehicles.erase(it);
-    else
-      ++it;
-  }
+  static bool tillerEnabled = false, tillerDiagnostics = false;
   static bool loaded = false;
   if (!loaded) {
     loaded = true;
-    enabled = flag("Apparatus", "Enabled") && hookReady;
+    tillerEnabled = flag("Apparatus", "Enabled");
+    tillerDiagnostics = GetPrivateProfileIntA("Apparatus","TillerDiagnostics",0,
+                                             (root+"config.ini").c_str()) == 1;
+    enabled = tillerEnabled && hookReady;
     auto key = cfg("Apparatus", "Key", "E");
     if (key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z')
       interaction = key[0];
@@ -362,9 +358,18 @@ inline void tick() {
     duration =
         std::clamp(atoi(cfg("Apparatus", "HoldMs", "800").c_str()), 300, 4000);
   }
-  if (!enabled || !supported || !online || !foreground() || !hookReady) {
+  // The local panel does not rely on the Engine lease or render hook.
+  if (tillerEnabled && !active && foreground() && sampConnected()) {
+    if (tiller::tick(player(),now,tillerDiagnostics)) {
+      holding = nullptr;
+      return;
+    }
+  } else {
     tiller::close();
+    tiller::vehicles.clear();
     tiller::ui.fade = 0;
+  }
+  if (!enabled || !supported || !online || !foreground() || !hookReady) {
     finish();
     holding = nullptr;
     resetHold();
@@ -372,8 +377,6 @@ inline void tick() {
     return;
   }
   if (!sampConnected()) {
-    tiller::close();
-    tiller::ui.fade = 0;
     finish();
     holding = nullptr;
     while (!fleet.empty())
@@ -428,10 +431,6 @@ inline void tick() {
       send(a, "renew");
       renewed = now;
     }
-    return;
-  }
-  if (tiller::tick(ped,now)) {
-    holding = nullptr;
     return;
   }
   if (panelFade > 0)

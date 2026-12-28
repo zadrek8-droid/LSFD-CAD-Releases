@@ -1,3 +1,7 @@
+## LSFD CAD V1.1.1
+
+- Corrige el acceso al panel en el Firela original de Apparatus base y agrega un diagnostico local opcional. [Detalles y mediciones](docs/release-v1.1.1.md).
+
 ## LSFD CAD V1.1
 
 - Panel local de aeroescala para el Tiller Truck en el slot 544, con punto de acceso medido en la plataforma giratoria.
