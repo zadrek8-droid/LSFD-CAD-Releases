@@ -180,6 +180,11 @@ int main(int argc, char **argv) {
     tillerVehicle.seen = now;
     position.position = vehicle.transform({-1.16f,-.15f,1.066025f});
     assert(tiller::distanceToConsole(tillerVehicle,ped,now) >= 0);
+    // Standing on the existing collision roof under the visual platform.
+    position.position = vehicle.transform({-1.16f,-.15f,.669f});
+    assert(tiller::distanceToConsole(tillerVehicle,ped,now) >= 0);
+    position.position = vehicle.transform({-1.16f,-.15f,.40f});
+    assert(tiller::distanceToConsole(tillerVehicle,ped,now) < 0);
     position.position = vehicle.transform({-1.16f,-.15f,-.5f});
     assert(tiller::distanceToConsole(tillerVehicle,ped,now) < 0);
     position.position = vehicle.transform({-.7f,2.6f,1.066025f});

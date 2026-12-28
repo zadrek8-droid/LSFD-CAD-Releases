@@ -173,7 +173,9 @@ inline float distanceToConsole(const Vehicle &vehicle, BYTE *ped, ULONGLONG now)
   const float x = dot(delta, vehicle.platform.right), y = dot(delta, vehicle.platform.forward);
   const float z = dot(delta, vehicle.platform.up);
   const float range = x*x + y*y;
-  return range <= .27f*.27f && z >= .70f && z <= 1.22f ? range : -1.f;
+  // The existing firela collision roof is 0.347 m below the visible deck.
+  // Include the standing ped origin at both surfaces, inside the deck footprint.
+  return range <= .27f*.27f && z >= .48f && z <= 1.22f ? range : -1.f;
 }
 
 struct Session {
@@ -398,11 +400,13 @@ inline bool tick(BYTE *ped, ULONGLONG now) {
   }
   const float progress = pressed ? std::min(1.f,float(now-holdAt)/duration) : 0.f;
   drawPrompt(true,progress,true);
-  if (progress >= 1 && claimInput()) {
+  if (progress >= 1) {
+    waitForKeyUp = true;
+    if (!claimInput())
+      return true;
     apparatusOwns = true;
     opened = candidate;
     openedClump = clump;
-    waitForKeyUp = true;
     ui = Session{};
     resetHold();
   }
