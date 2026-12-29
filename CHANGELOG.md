@@ -1,8 +1,10 @@
 ## LSFD CAD V1.4.1
 
+- Instalación pública con pase individual en LocalAppData y recarga manual con **Connect** al renovar.
+- Los rechazos HTTP 401/403 detienen la reconexión automática. API Diagnostics reúne los estados de acceso, transporte y protocolo con el resumen sanitizado.
 - Registro local automático desde la carga del ASI, con carpeta alternativa, rotación y límite de 5 MB.
 - Diagnóstico de DNS, TCP, TLS, HTTP, autenticación y WebSocket, con códigos reales y sin credenciales.
-- Sección Diagnostics para localizar el log y copiar un resumen. [Localización e interpretación](docs/release-v1.4.1.md).
+- Sección API Diagnostics para localizar el log y copiar un resumen. [Localización e interpretación](docs/release-v1.4.1.md).
 
 ## LSFD CAD V1.4
 
@@ -53,7 +55,7 @@
 
 - Panel local de aeroescala para el Tiller Truck en el slot 544, con punto de acceso medido en la plataforma giratoria.
 - Consola original renderizada en Blender, movimientos de mando, tooltips, zoom y desplazamiento. Pantalla Pierce con cinco p?ginas de simulaci?n y mandos locales.
-- [Instalaci?n y verificaciones de V1.1](docs/release-v1.1.0.md).
+- [Instalación y verificaciones de V1.1](docs/release-v1.1.0.md).
 
 ## LSFD CAD V1.0.5.7 · Estable
 
@@ -83,7 +85,7 @@
 ## LSFD CAD V0.9.2 ? MDC & Radio Hotfix
 
 - El MDC calcula el ?rea ?til desde el cursor real y omite el mapa interactivo cuando no cabe. Las teclas f?sicas y la pantalla procesan cada pulsaci?n por separado y las p?ginas cambian en l?mites seguros del frame.
-- Mantener \`<\` abre la radio con cursor. Soltarla inicia la salida, libera la entrada del juego y descarta la activaci?n autom?tica anterior. Una comunicaci?n nueva reactiva la vista semidesplegada durante 30 segundos.
+- Mantener \`<\` abre la radio con cursor. Soltarla inicia la salida, libera la entrada del juego y descarta la activaci?n automática anterior. Una comunicaci?n nueva reactiva la vista semidesplegada durante 30 segundos.
 - Pruebas fuera del juego con Dear ImGui, DirectX9 y la l?gica de activaci?n de radio.
 
 ## LSFD CAD V0.8.1 / MFC 0.8.1
@@ -130,7 +132,7 @@
 
 ## En desarrollo
 
-- Conexi?n autom?tica a MFC desde el paquete privado LSFD con pase firmado de miembro. El PIN Dispatcher sigue siendo independiente.
+- Conexi?n automática a MFC desde el paquete privado LSFD con pase firmado de miembro. El PIN Dispatcher sigue siendo independiente.
 - MFC 0.5.4 valida el pase firmado adem?s del acceso previo y conserva el protocolo CAD 1.
 
 - Base V0.7 con diagn?stico SARP de solo lectura desde MFC y acceso limitado a Dispatcher.
@@ -139,7 +141,7 @@
 
 - MFC de producci?n como conexi?n CAD predeterminada y perfil independiente para desarrollo.
 - Gestor HTTP WinHTTP con cola, l?mites, cancelaci?n, diagn?sticos y registro de servicios MFC y SARP.
-- Validaci?n de salud MFC y pruebas de reconexi?n WebSocket fuera del juego.
+- Validaci?n de salud MFC y pruebas de reconexión WebSocket fuera del juego.
 
 - Documentado el flujo de instalación, compilación y configuración de servidor y cliente.
 - Documentado el despliegue del servidor en [Dokploy](docs/DOKPLOY.md).

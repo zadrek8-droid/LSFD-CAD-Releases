@@ -72,6 +72,7 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   };
   const memberId = randomUUID();
   const memberPass = makePass(memberId, timestamp + 600);
+  const newMemberPass = makePass(randomUUID(), timestamp + 600);
   const expiredPass = makePass(randomUUID(), timestamp - 60);
   const revoked = makePass(passId, timestamp + 600);
   const altered = memberPass.replace(/[0-9]{10}\./, (field) => (Number(field.slice(0, -1)) + 1) + ".");
@@ -127,7 +128,7 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   const dispatcher = client(url, headers, t);
   const memberHeaders = {Authorization: "Bearer " + memberPass};
   const first = client(url, memberHeaders, t);
-  const second = client(url, memberHeaders, t);
+  const second = client(url, {Authorization: "Bearer " + newMemberPass}, t);
   const members = [dispatcher, first, second];
   const snapshots = await Promise.all(members.map(peer => peer.next("snapshot")));
   assert.deepEqual(snapshots[0].payload, snapshots[1].payload);
@@ -136,6 +137,9 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   assert.equal(memberSession.role, "Normal");
   assert.equal(memberSession.mdtUnit, "E11");
   assert.equal(memberSession.apparatusSyncVersion,1);
+  const newMemberSession = (await second.next("session")).payload;
+  assert.equal(newMemberSession.role, "Normal");
+  assert.equal(newMemberSession.mdtUnit, "");
   const sync = (peer,op,event,data={}) =>
     peer.send("apparatus.sync",{v:1,profile:"tiller-544-v131",vehicle:87,op,...data},"apparatus."+event);
   const scope = "fixture.example:7777";

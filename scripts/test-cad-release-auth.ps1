@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory)][string]$Archive,
   [Parameter(Mandatory)][string]$CredentialFile,
+  [switch]$LegacyLocation,
   [string]$SevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
 )
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,10 @@ $work = (New-Item -ItemType Directory (Join-Path $parent ([guid]::NewGuid().ToSt
 if (!$work.StartsWith($parent+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) {
   throw 'Release authentication staging path escaped its build directory.'
 }
+$originalLocalAppData = $env:LOCALAPPDATA
 try {
+  $env:LOCALAPPDATA = Join-Path $work LocalAppData
+  $profile = (New-Item -ItemType Directory -Path "$env:LOCALAPPDATA/LSFD CAD" -Force).FullName
   & $SevenZip x $archivePath "-o$work" -y | Out-Null
   if ($LASTEXITCODE) { throw 'Cannot extract the release archive.' }
   $client = Join-Path $work 'modloader/LSFD CAD'
@@ -39,12 +43,19 @@ try {
   $log = Join-Path $client 'LSFD_CAD.log'
   & "$work/host.exe" $asi anonymous
   if ($LASTEXITCODE) { throw 'The public package did not reach the protected production endpoint as expected.' }
-  Copy-Item -LiteralPath $credential -Destination (Join-Path $data $name)
+  $testPass = Join-Path $profile 'member-pass.txt'
+  Set-Content -LiteralPath $testPass -Encoding ASCII -Value ('mfc1.' + ('a' * 134))
+  & "$work/host.exe" $asi rejected
+  if ($LASTEXITCODE) { throw 'Invalid pass did not stop automatic reconnect after HTTP 401.' }
+  Remove-Item -LiteralPath $testPass
+  $destination = if ($name -eq 'member-pass.txt' -and !$LegacyLocation) { $profile } else { $data }
+  Copy-Item -LiteralPath $credential -Destination (Join-Path $destination $name)
   foreach ($attempt in 1,2) {
     Remove-Item -LiteralPath $log
     & "$work/host.exe" $asi authorized
     if ($LASTEXITCODE) { throw "Packaged ASI failed authenticated connection $attempt." }
   }
 } finally {
+  $env:LOCALAPPDATA = $originalLocalAppData
   Remove-Item -LiteralPath $work -Recurse -Force
 }

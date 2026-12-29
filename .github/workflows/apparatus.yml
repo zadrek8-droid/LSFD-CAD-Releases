@@ -5,6 +5,7 @@ on:
     paths:
       - client/apparatus/**
       - client/input/**
+      - client/network/**
       - client/diagnostics/**
       - tests/diagnostic_log.cpp
       - tests/queue*.cpp

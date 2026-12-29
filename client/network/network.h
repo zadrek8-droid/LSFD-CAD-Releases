@@ -95,12 +95,26 @@ std::atomic_int revision{0};
 unsigned long long seq = 0;
 bool development;
 S cadAccess, cadFallbackAccess;
+enum class CredentialState { Missing, Invalid, Member, Legacy, Development };
+std::atomic<CredentialState> credentialState{CredentialState::Missing};
+std::atomic_bool reloadCadAccess{false};
+const char *credentialLabel(CredentialState state) {
+  switch (state) {
+  case CredentialState::Member: return "Individual member pass";
+  case CredentialState::Legacy: return "Existing access credential";
+  case CredentialState::Development: return "Development credential";
+  case CredentialState::Invalid: return "Invalid credential file";
+  default: return "Credentials missing";
+  }
+}
 cadapi::Manager *apiManager;
 std::mutex wsMetricsLock, reconnectLock;
 std::condition_variable reconnectWake;
 std::atomic_bool stoppingNetwork{false};
 
 void connectCad() {
+  std::lock_guard lock(reconnectLock);
+  reloadCadAccess = true;
   connectOn = true;
   reconnectWake.notify_one();
 }
@@ -110,6 +124,7 @@ void stopCadNetwork() {
   reconnectWake.notify_all();
 }
 cadapi::Diagnostics wsMetrics;
+S wsFailureCategory;
 S sendOp(S op, J payload = J::object(), int version = -1) {
   std::lock_guard lock(gate);
   if (!online || outgoing.size() > 32)
@@ -263,6 +278,7 @@ bool wsFailure(const char *stage, DWORD code = 0, const char *category = "Undete
     std::lock_guard lock(wsMetricsLock);
     ++wsMetrics.errors;
     wsMetrics.last.detail = stage;
+    wsFailureCategory = transportCategory(code,category);
     wsMetrics.last.error = code;
   }
   return netFail(stage, code,category,http);
@@ -271,13 +287,13 @@ bool sharedAccessFormat(const S &token) {
   return token.size() == 64 &&
          token.find_first_not_of("0123456789abcdefABCDEF") == S::npos;
 }
-S installedAccessLine(const char *filename) {
-  std::ifstream file(root+filename,std::ios::binary);
+S installedAccessLine(const std::filesystem::path &path) {
+  std::ifstream file(path,std::ios::binary);
   char line[256]{};
   if (!file.getline(line,sizeof line)) {
-    const auto present = GetFileAttributesA((root+filename).c_str()) != INVALID_FILE_ATTRIBUTES;
+    const auto present = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
     if (present)
-      cadlog::event(cadlog::Level::Warning,"Configuration",S(filename)+" present but unreadable or too long");
+      cadlog::event(cadlog::Level::Warning,"Configuration","Credential file present but unreadable or too long");
     return {};
   }
   S value(line,static_cast<std::size_t>(file.gcount())-!file.eof());
@@ -289,7 +305,7 @@ S installedAccessLine(const char *filename) {
   return value.substr(first,value.find_last_not_of(" \t\r")-first+1);
 }
 S installedSharedAccess() {
-  S token = installedAccessLine("cad-access-token.txt");
+  S token = installedAccessLine(std::filesystem::path(root)/"cad-access-token.txt");
   if (!token.empty() && !sharedAccessFormat(token))
     cadlog::event(cadlog::Level::Warning,"Configuration","Installed shared token has invalid format");
   return sharedAccessFormat(token) ? token : S{};
@@ -299,12 +315,14 @@ bool memberPassFormat(const S &pass) {
       pass.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
           == S::npos;
 }
-S installedMemberPass() {
-  S pass = installedAccessLine("member-pass.txt");
-  if (!pass.empty() && !memberPassFormat(pass))
-    cadlog::event(cadlog::Level::Warning,"Configuration","Installed member pass has invalid format");
-  return memberPassFormat(pass) ? pass : S{};
+std::filesystem::path userMemberPassPath() {
+  wchar_t local[32768]{};
+  const auto count = GetEnvironmentVariableW(L"LOCALAPPDATA", local, std::size(local));
+  if (!count || count >= std::size(local))
+    return {};
+  return std::filesystem::path(local)/"LSFD CAD"/"member-pass.txt";
 }
+void loadCadCredentials();
 bool session(const S &access, bool allowFallback) {
   const auto began = steady_clock::now();
   const auto elapsed = [&] { return duration_cast<milliseconds>(steady_clock::now()-began).count(); };
@@ -316,6 +334,9 @@ bool session(const S &access, bool allowFallback) {
     wsMetrics.lastRequest = std::time(nullptr);
     wsMetrics.last.status = 0;
     wsMetrics.last.latencyMs = 0;
+    wsMetrics.last.error = 0;
+    wsMetrics.last.detail.clear();
+    wsFailureCategory.clear();
     wsMetrics.pending = 1;
   }
   bool tls = url.rfind("wss://", 0) == 0;
@@ -424,6 +445,7 @@ bool session(const S &access, bool allowFallback) {
     wsMetrics.pending = 0;
     wsMetrics.last.error = 0;
     wsMetrics.last.detail.clear();
+    wsFailureCategory.clear();
   }
   {
     std::lock_guard lock(gate);
@@ -611,6 +633,23 @@ void network() {
       reconnectWake.wait_for(lock, 500ms, [] { return connectOn || stoppingNetwork; });
       continue;
     }
+    if (reloadCadAccess.exchange(false)) {
+      loadCadCredentials();
+      delay = 1;
+    }
+    if (!development && url == cadapi::mfcSocket() && cadAccess.empty()) {
+      std::lock_guard lock(reconnectLock);
+      if (!reloadCadAccess) connectOn = false;
+      retrying = false;
+      {
+        std::lock_guard metrics(wsMetricsLock);
+        wsMetrics.last.status = wsMetrics.last.error = 0;
+        wsMetrics.last.detail = "No usable credentials";
+        wsFailureCategory = "Authentication";
+      }
+      cadlog::event(cadlog::Level::Warning,"MFC","Authorization required; no usable credentials");
+      continue;
+    }
     try {
       cadlog::logger().state("CONNECTING",true);
       netLog("Connection attempt " + std::to_string(++tries));
@@ -620,9 +659,19 @@ void network() {
       wsFailure("excepcion de conexion");
       online = false;
     }
+    bool authBlocked;
     {
       std::lock_guard lock(wsMetricsLock);
       wsMetrics.pending = 0;
+      authBlocked = wsMetrics.last.status == 401 || wsMetrics.last.status == 403 ||
+                    wsMetrics.last.detail == "Credencial CAD invalida para el destino WSS";
+    }
+    if (authBlocked) {
+      std::lock_guard lock(reconnectLock);
+      if (!reloadCadAccess) connectOn = false;
+      retrying = false;
+      netLog("Authorization required; automatic reconnect paused");
+      continue;
     }
     retrying = reconnect.load();
     if (!reconnect) {
@@ -635,34 +684,63 @@ void network() {
     } else
       cadlog::logger().state("OFFLINE");
     std::unique_lock lock(reconnectLock);
-    reconnectWake.wait_for(lock, seconds(delay), [] { return stoppingNetwork.load(); });
+    reconnectWake.wait_for(lock, seconds(delay), [] { return stoppingNetwork || reloadCadAccess; });
     delay = std::min(30, delay * 2);
   }
   cadlog::logger().state("OFFLINE");
 }
-void configureCadAccess() {
+void loadCadCredentials() {
   cadFallbackAccess.clear();
-  development = cfg("Connection", "Profile", "production") == "development";
-  netLog(development ? "Configuration profile: development" : "Configuration profile: production");
-  url = development ? cfg("Development", "ServerURL",
-                           cfg("Connection", "ServerURL", cadapi::devSocket).c_str())
-                    : cadapi::mfcSocket();
   const S oldUrl = cfg("Connection", "ServerURL");
   cadAccess = development ? cfg("Development", "AccessToken")
                           : cfg("Connection", "AccessToken");
   if (!development && !oldUrl.empty() && oldUrl != cadapi::mfcSocket() &&
       oldUrl != cadapi::mfcSocket().substr(0, cadapi::mfcSocket().size() - 1))
     cadAccess.clear();
+  auto state = cadAccess.empty() ? CredentialState::Missing :
+      development ? CredentialState::Development : CredentialState::Legacy;
+  const char *source = cadAccess.empty() ? "none" : "existing configuration";
   if (!development) {
-    S pass = installedMemberPass();
-    S packaged = installedSharedAccess();
-    if (!packaged.empty())
-      cadAccess = std::move(packaged);
-    if (!pass.empty()) {
-      cadFallbackAccess = std::move(cadAccess);
-      cadAccess = std::move(pass);
+    const auto userPass = userMemberPassPath();
+    const auto legacyPass = std::filesystem::path(root)/"member-pass.txt";
+    const bool userPassPresent = !userPass.empty() &&
+        GetFileAttributesW(userPass.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const auto &passPath = userPassPresent ? userPass : legacyPass;
+    const bool passPresent = GetFileAttributesW(passPath.c_str()) != INVALID_FILE_ATTRIBUTES;
+    S pass = passPresent ? installedAccessLine(passPath) : S{};
+    if (userPassPresent) {
+      // The member explicitly installed this pass. Surface any rejection of it.
+      cadAccess = memberPassFormat(pass) ? std::move(pass) : S{};
+      state = cadAccess.empty() ? CredentialState::Invalid : CredentialState::Member;
+      source = "LocalAppData member pass";
+    } else {
+      S packaged = installedSharedAccess();
+      if (!packaged.empty()) {
+        cadAccess = std::move(packaged);
+        state = CredentialState::Legacy;
+        source = "existing token file";
+      }
+      if (memberPassFormat(pass)) {
+        cadFallbackAccess = std::move(cadAccess);
+        cadAccess = std::move(pass);
+        state = CredentialState::Member;
+        source = "existing modloader member pass";
+      } else if (passPresent && cadAccess.empty()) {
+        state = CredentialState::Invalid;
+        source = "existing modloader member pass";
+      }
     }
   }
+  credentialState = state;
+  netLog(S("Credential source: ")+source+" | "+credentialLabel(state));
+}
+void configureCadAccess() {
+  development = cfg("Connection", "Profile", "production") == "development";
+  netLog(development ? "Configuration profile: development" : "Configuration profile: production");
+  url = development ? cfg("Development", "ServerURL",
+                           cfg("Connection", "ServerURL", cadapi::devSocket).c_str())
+                    : cadapi::mfcSocket();
+  loadCadCredentials();
 }
 void initNet() {
   configureCadAccess();

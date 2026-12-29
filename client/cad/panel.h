@@ -977,36 +977,6 @@ void personnel() {
 }
 void savePrefs();
 void preferences();
-void localDiagnostics() {
-  if (!I::CollapsingHeader("Diagnostics"))
-    return;
-  const auto data = cadlog::logger().snapshot();
-  const auto file = data.file.empty() ? S("Unavailable") : cadlog::utf8(data.file.wstring());
-  const S version = CAD_VERSION_LABEL " (" CAD_BUILD_COMMIT ")";
-  const S attempt = data.attempt.empty() ? "-" : data.attempt;
-  const S error = data.error.empty() ? "-" : data.error;
-  const S code = data.code.empty() ? "-" : data.code;
-  text("MFC   "+data.state);
-  text("Last error   "+error,muted);
-  text("Error code   "+code,muted);
-  text("Last attempt   "+attempt,muted);
-  text("Client   "+version,muted);
-  I::PushTextWrapPos(0);
-  I::TextUnformatted(file.c_str());
-  I::PopTextWrapPos();
-  I::BeginDisabled(data.file.empty());
-  if (btn("Open logs folder")) {
-    const auto folder = data.file.parent_path();
-    ShellExecuteW(nullptr,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
-  }
-  I::EndDisabled();
-  if (btn("Copy diagnostics")) {
-    const auto report = "LSFD CAD "+cadlog::sanitize(version)+"\nMFC "+cadlog::sanitize(data.state)+
-        "\nLast error "+cadlog::sanitize(error)+"\nError code "+cadlog::sanitize(code)+
-        "\nLast attempt "+cadlog::sanitize(attempt)+"\nLog "+cadlog::sanitize(file);
-    I::SetClipboardText(report.c_str());
-  }
-}
 void apiDiagnostics() {
   if (!I::CollapsingHeader("API Diagnostics"))
     return;
@@ -1034,19 +1004,52 @@ void apiDiagnostics() {
   }
 
   cadapi::Diagnostics websocket;
+  S failureCategory;
   {
     std::lock_guard lock(wsMetricsLock);
     websocket = wsMetrics;
+    failureCategory = wsFailureCategory;
   }
   render("CAD WebSocket", development ? "Development profile" : cadapi::mfcSocket().c_str(),
          websocket);
   text(online ? "Connected" : websocket.pending ? "Connecting" :
        retrying ? "Reconnecting" : "Disconnected");
-  text(development && cadAccess.empty() ? "Access bearer not configured for development" :
-       online ? "Access accepted" :
-       cadAccess.empty() ? "Install the private LSFD member package" :
-       websocket.last.status == 401 || websocket.last.status == 403 ? "Access rejected" :
-       "Access pending verification");
+  const auto credentials = credentialState.load();
+  const auto http = websocket.last.status;
+  const S authentication = online ? "Access accepted" :
+      credentials == CredentialState::Missing ? "Authorization required: credentials missing" :
+      credentials == CredentialState::Invalid ? "Authorization required: invalid credential file" :
+      http == 401 ? "Credentials rejected, expired or revoked" :
+      http == 403 ? "Access forbidden by MFC" : "Access pending verification";
+  text("Authentication   "+authentication);
+  text(S("Credentials   ")+credentialLabel(credentials),muted);
+  if (!development && !online && (credentials == CredentialState::Missing ||
+      credentials == CredentialState::Invalid || http == 401 || http == 403)) {
+    I::TextWrapped("Ask an LSFD administrator for an individual member-pass.txt. "
+                   "Save it under %%LOCALAPPDATA%%\\LSFD CAD, then select Connect.");
+  }
+  const auto log = cadlog::logger().snapshot();
+  const S version = CAD_VERSION_LABEL " (" CAD_BUILD_COMMIT ")";
+  const S file = log.file.empty() ? "Unavailable" : cadlog::utf8(log.file.wstring());
+  const S failure = websocket.last.detail.empty() ? "-" :
+      failureCategory + " / " + websocket.last.detail;
+  const S winhttp = websocket.last.error ? std::to_string(websocket.last.error) : "-";
+  text("Last error   "+failure,muted);
+  text("WinHTTP   "+winhttp+"   Client   "+version,muted);
+  I::TextWrapped("Log   %s",file.c_str());
+  I::BeginDisabled(log.file.empty());
+  if (btn("Open Logs Folder")) {
+    const auto folder = log.file.parent_path();
+    ShellExecuteW(nullptr,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+  }
+  I::EndDisabled();
+  if (btn("Copy Diagnostics")) {
+    const S report = "LSFD CAD "+cadlog::sanitize(version)+"\nMFC "+cadlog::sanitize(log.state)+
+        "\nAuthentication "+authentication+"\nCredentials "+credentialLabel(credentials)+
+        "\nHTTP "+(http ? std::to_string(http) : "-")+"\nWinHTTP "+winhttp+
+        "\nLast error "+cadlog::sanitize(failure)+"\nLog "+cadlog::sanitize(file);
+    I::SetClipboardText(report.c_str());
+  }
 
   if (!serverVersion.empty())
     text("MFC " + serverVersion + "   /   Protocol 1", muted);
@@ -1084,7 +1087,6 @@ void apparatusSettings();
 void settings() {
   apparatusSettings();
   preferences();
-  localDiagnostics();
   apiDiagnostics();
   if (I::CollapsingHeader("Intelligent Radio Interpreter")) {
     bool enabled=iriEnabled;
