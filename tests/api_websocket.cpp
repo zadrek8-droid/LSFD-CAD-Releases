@@ -52,6 +52,9 @@ int main(int argc, char **argv) {
     printf("Production WinHTTP 101, snapshot and resync, initial revision %d\n", initialRevision);
     return 0;
   }
+  const auto logDir = std::filesystem::path(root)/"ws-log";
+  std::filesystem::create_directories(logDir);
+  assert(cadlog::logger().start(logDir));
   nick = "Fixture observer";
   url = std::string("ws://127.0.0.1:") + argv[1] + cadapi::wsPath;
   std::thread worker(network);
@@ -79,5 +82,17 @@ int main(int argc, char **argv) {
   assert(wsMetrics.lastId == 2 && wsMetrics.last.status == 101 &&
          wsMetrics.lastValid > 0 && wsMetrics.errors == 1);
   WSACleanup();
-  puts("CAD WebSocket reconnect and snapshot checks passed");
+  netFail("Simulated name resolution error",ERROR_WINHTTP_NAME_NOT_RESOLVED);
+  std::ifstream log(logDir/"LSFD_CAD.log",std::ios::binary);
+  const std::string logText((std::istreambuf_iterator<char>(log)),{});
+  assert(logText.find("TCP connected") != std::string::npos);
+  assert(logText.find("Initial CAD snapshot received") != std::string::npos);
+  assert(logText.find("Protocol | protocolo o JSON incompatible") != std::string::npos);
+  assert(logText.find("RECONNECTING -> CONNECTING") != std::string::npos);
+  assert(logText.find("WebSocket close 1000 | normal closure") != std::string::npos);
+  assert(logText.find("peer supplied free text (omitted)") != std::string::npos);
+  assert(logText.find("WinHTTP 12007") != std::string::npos);
+  assert(logText.find("Fixture observer") == std::string::npos);
+  assert(logText.find("unshareable close message") == std::string::npos);
+  puts("CAD WebSocket reconnect, snapshot and local diagnostic checks passed");
 }

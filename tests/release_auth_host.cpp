@@ -12,7 +12,7 @@ int wmain(int argc,wchar_t **argv) {
     return 2;
   const bool anonymous = std::wstring(argv[2])==L"anonymous";
   const auto module = std::filesystem::absolute(argv[1]);
-  auto log = module.parent_path()/"LSFD_CAD"/"LSFD_Conexiones.log";
+  auto log = module.parent_path()/"LSFD_CAD.log";
   if (!LoadLibraryW(module.c_str())) {
     std::fprintf(stderr,"Cannot load release x86 ASI (Win32 %lu)\n",GetLastError());
     return 3;
@@ -23,14 +23,15 @@ int wmain(int argc,wchar_t **argv) {
     bool connected = false, session = false, snapshot = false;
     std::ifstream stream(log);
     for (std::string line; std::getline(stream,line);) {
-      const auto event = line.size()>24 ? line.substr(24) : std::string{};
+      const auto index = line.find(" [MFC] ");
+      const auto event = index != std::string::npos ? line.substr(index+7) : std::string{};
       if (event.rfind("HTTP ",0)==0) {
         status = static_cast<unsigned>(std::strtoul(event.c_str()+5,nullptr,10));
         connected = session = snapshot = false;
       }
-      connected |= event=="WS_CONECTADO";
-      session |= event.rfind("SESION servidor=",0)==0;
-      snapshot |= event.rfind("DATOS_RECIBIDOS revision=",0)==0;
+      connected |= event.rfind("WebSocket upgraded",0)==0;
+      session |= event.rfind("MFC session received",0)==0;
+      snapshot |= event.rfind("Initial CAD snapshot received",0)==0;
     }
     if (anonymous && status==401) {
       std::puts("Public archive without private authorization: HTTP 401");

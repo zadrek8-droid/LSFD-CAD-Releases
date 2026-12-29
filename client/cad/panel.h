@@ -132,10 +132,12 @@ void prepare() {
   rememberSize = flag("Interface", "RememberWindowSize");
   ini = root + "layout.ini";
   languages();
+  cadlog::event(cadlog::Level::Info,"CAD","Language and interface preferences initialized");
   try {
     initNet();
+    cadlog::event(cadlog::Level::Info,"MFC","WebSocket and health-check workers started");
   } catch (const std::exception &) {
-    diagnostic("MFC initialization failed; local CAD startup continues");
+    cadlog::event(cadlog::Level::Error,"MFC","Network initialization failed; local CAD startup continues");
   }
   manual = nick;
   layout = cfg("Interface", "Layout", "Modern Viewer");
@@ -147,7 +149,12 @@ void prepare() {
   readAsset(packed, "radar.dxt", 144 * 131072);
   readAsset(overviewData, "overview.raw", 4194304);
   loadBrand();
+  cadlog::event(packed.empty() || overviewData.empty() ? cadlog::Level::Warning : cadlog::Level::Info,
+      "GPS",S("Radar and overview ")+(packed.empty() || overviewData.empty() ? "incomplete" : "loaded"));
   portable::prepare();
+  cadlog::event(cadlog::Level::Info,"Radio","Portable radio initialization returned");
+  cadlog::event(cadlog::Level::Info,"IRI",iriEnabled ? "Integration enabled" : "Integration disabled");
+  cadlog::event(cadlog::Level::Info,"Apparatus","Local apparatus render setup deferred until the first game frame");
 }
 void setup() {
   auto &io = I::GetIO();
@@ -970,6 +977,36 @@ void personnel() {
 }
 void savePrefs();
 void preferences();
+void localDiagnostics() {
+  if (!I::CollapsingHeader("Diagnostics"))
+    return;
+  const auto data = cadlog::logger().snapshot();
+  const auto file = data.file.empty() ? S("Unavailable") : cadlog::utf8(data.file.wstring());
+  const S version = CAD_VERSION_LABEL " (" CAD_BUILD_COMMIT ")";
+  const S attempt = data.attempt.empty() ? "-" : data.attempt;
+  const S error = data.error.empty() ? "-" : data.error;
+  const S code = data.code.empty() ? "-" : data.code;
+  text("MFC   "+data.state);
+  text("Last error   "+error,muted);
+  text("Error code   "+code,muted);
+  text("Last attempt   "+attempt,muted);
+  text("Client   "+version,muted);
+  I::PushTextWrapPos(0);
+  I::TextUnformatted(file.c_str());
+  I::PopTextWrapPos();
+  I::BeginDisabled(data.file.empty());
+  if (btn("Open logs folder")) {
+    const auto folder = data.file.parent_path();
+    ShellExecuteW(nullptr,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+  }
+  I::EndDisabled();
+  if (btn("Copy diagnostics")) {
+    const auto report = "LSFD CAD "+cadlog::sanitize(version)+"\nMFC "+cadlog::sanitize(data.state)+
+        "\nLast error "+cadlog::sanitize(error)+"\nError code "+cadlog::sanitize(code)+
+        "\nLast attempt "+cadlog::sanitize(attempt)+"\nLog "+cadlog::sanitize(file);
+    I::SetClipboardText(report.c_str());
+  }
+}
 void apiDiagnostics() {
   if (!I::CollapsingHeader("API Diagnostics"))
     return;
@@ -1047,6 +1084,7 @@ void apparatusSettings();
 void settings() {
   apparatusSettings();
   preferences();
+  localDiagnostics();
   apiDiagnostics();
   if (I::CollapsingHeader("Intelligent Radio Interpreter")) {
     bool enabled=iriEnabled;

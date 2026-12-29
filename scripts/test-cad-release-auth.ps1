@@ -35,8 +35,8 @@ try {
   & $compiler -O2 -static -municode -std=c++17 "$repo/tests/release_auth_host.cpp" -o "$work/host.exe"
   if ($LASTEXITCODE) { throw 'Cannot build the standalone x86 authentication harness.' }
   Set-Content -LiteralPath (Join-Path $data 'config.ini') -Encoding ASCII -Value @(
-    '[Connection]','LogConnections=true','[Notifications]','SoundEnabled=false')
-  $log = Join-Path $data 'LSFD_Conexiones.log'
+    '[Connection]','[Notifications]','SoundEnabled=false')
+  $log = Join-Path $client 'LSFD_CAD.log'
   & "$work/host.exe" $asi anonymous
   if ($LASTEXITCODE) { throw 'The public package did not reach the protected production endpoint as expected.' }
   Copy-Item -LiteralPath $credential -Destination (Join-Path $data $name)

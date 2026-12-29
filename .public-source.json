@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "3b0a6f7dfd671929dec74d98786b7fd51dcc07fe",
+  "sourceCommit": "9f7e8403d53395bb9c36fb846c175ab4044288d8",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -35,6 +35,7 @@
     "client/cad/operations.h",
     "client/cad/panel.h",
     "client/config.example.ini",
+    "client/diagnostics/log.h",
     "client/gps/route.h",
     "client/input/input.h",
     "client/input/queue.h",
@@ -119,6 +120,7 @@
     "docs/release-v1.2.1.md",
     "docs/release-v1.3.1.md",
     "docs/release-v1.3.md",
+    "docs/release-v1.4.1.md",
     "docs/release-v1.4.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
@@ -226,6 +228,7 @@
     "tests/audio08.cpp",
     "tests/check-api.ps1",
     "tests/check-hotfix.ps1",
+    "tests/diagnostic_log.cpp",
     "tests/input_focus.cpp",
     "tests/input_sim.h",
     "tests/mdt_interaction.cpp",

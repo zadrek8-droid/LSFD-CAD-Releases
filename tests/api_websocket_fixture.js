@@ -18,7 +18,7 @@ server.on("connection", (socket) => {
     socket.once("pong", () => {
       setTimeout(() => {
         if (revision === 1) socket.send("{malformed");
-        else socket.close(1000);
+        else socket.close(1000,"unshareable close message");
       }, 300);
     });
   });

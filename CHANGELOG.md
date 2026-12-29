@@ -1,3 +1,9 @@
+## LSFD CAD V1.4.1
+
+- Registro local automático desde la carga del ASI, con carpeta alternativa, rotación y límite de 5 MB.
+- Diagnóstico de DNS, TCP, TLS, HTTP, autenticación y WebSocket, con códigos reales y sin credenciales.
+- Sección Diagnostics para localizar el log y copiar un resumen. [Localización e interpretación](docs/release-v1.4.1.md).
+
 ## LSFD CAD V1.4
 
 - Sincronización del Tiller 544 por el WebSocket autenticado de MFC.

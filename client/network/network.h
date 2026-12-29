@@ -202,17 +202,17 @@ bool testEndpoint(const std::wstring &host) {
   }
   IN_ADDR peer{};
   if (InetPtonW(AF_INET, host.c_str(), &peer) != 1)
-    return netFail("IPv4 no valida");
+    return netFail("IPv4 no valida",0,"Configuration");
   auto ip = ntohl(peer.s_addr);
   bool vpn = (ip >> 24) == 26;
   bool lan = (ip >> 24) == 10 || (ip >> 20) == 0xac1 || (ip >> 16) == 0xc0a8;
   if (!vpn && !lan)
-    return netFail("destino fuera de LAN o VPN");
+    return netFail("destino fuera de LAN o VPN",0,"Configuration");
   DWORD route = 0;
   DWORD routeResult = GetBestInterface(peer.s_addr, &route);
   if (routeResult != NO_ERROR)
-    return netFail("sin ruta al servidor", routeResult);
-  netLog(S(vpn ? "RADMIN" : "LAN") + " interfaz=" + std::to_string(route));
+    return netFail("sin ruta al servidor", routeResult,"Network");
+  netLog(vpn ? "Development route: Radmin interface" : "Development route: LAN interface");
   ULONG size = 16384;
   std::vector<BYTE> mem(size);
   for (int attempt = 0; attempt < 3; ++attempt) {
@@ -227,7 +227,7 @@ bool testEndpoint(const std::wstring &host) {
       continue;
     }
     if (rc != NO_ERROR)
-      return netFail("GetAdaptersAddresses", rc);
+      return netFail("GetAdaptersAddresses", rc,"Network");
     for (auto a = list; a; a = a->Next) {
       if (a->OperStatus != IfOperStatusUp || route != a->IfIndex)
         continue;
@@ -249,16 +249,15 @@ bool testEndpoint(const std::wstring &host) {
             AF_INET,
             &reinterpret_cast<sockaddr_in *>(u->Address.lpSockaddr)->sin_addr,
             addr, sizeof addr);
-        netLog(S("IP_LOCAL ") + addr + "/" + std::to_string(bits));
         if ((ip >> (32 - bits)) == (local >> (32 - bits)))
           return true;
       }
     }
     break;
   }
-  return netFail("sin interfaz activa en la misma subred");
+  return netFail("sin interfaz activa en la misma subred",0,"Configuration");
 }
-bool wsFailure(const char *stage, DWORD code = 0) {
+bool wsFailure(const char *stage, DWORD code = 0, const char *category = "Undetermined", DWORD http = 0) {
   recordDiagnostic(Diagnostic::Connection);
   {
     std::lock_guard lock(wsMetricsLock);
@@ -266,7 +265,7 @@ bool wsFailure(const char *stage, DWORD code = 0) {
     wsMetrics.last.detail = stage;
     wsMetrics.last.error = code;
   }
-  return netFail(stage, code);
+  return netFail(stage, code,category,http);
 }
 bool sharedAccessFormat(const S &token) {
   return token.size() == 64 &&
@@ -275,8 +274,12 @@ bool sharedAccessFormat(const S &token) {
 S installedAccessLine(const char *filename) {
   std::ifstream file(root+filename,std::ios::binary);
   char line[256]{};
-  if (!file.getline(line,sizeof line))
+  if (!file.getline(line,sizeof line)) {
+    const auto present = GetFileAttributesA((root+filename).c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (present)
+      cadlog::event(cadlog::Level::Warning,"Configuration",S(filename)+" present but unreadable or too long");
     return {};
+  }
   S value(line,static_cast<std::size_t>(file.gcount())-!file.eof());
   if (value.compare(0,3,"\xef\xbb\xbf")==0)
     value.erase(0,3);
@@ -287,6 +290,8 @@ S installedAccessLine(const char *filename) {
 }
 S installedSharedAccess() {
   S token = installedAccessLine("cad-access-token.txt");
+  if (!token.empty() && !sharedAccessFormat(token))
+    cadlog::event(cadlog::Level::Warning,"Configuration","Installed shared token has invalid format");
   return sharedAccessFormat(token) ? token : S{};
 }
 bool memberPassFormat(const S &pass) {
@@ -296,10 +301,15 @@ bool memberPassFormat(const S &pass) {
 }
 S installedMemberPass() {
   S pass = installedAccessLine("member-pass.txt");
+  if (!pass.empty() && !memberPassFormat(pass))
+    cadlog::event(cadlog::Level::Warning,"Configuration","Installed member pass has invalid format");
   return memberPassFormat(pass) ? pass : S{};
 }
 bool session(const S &access, bool allowFallback) {
   const auto began = steady_clock::now();
+  const auto elapsed = [&] { return duration_cast<milliseconds>(steady_clock::now()-began).count(); };
+  netLog("Endpoint "+cadlog::origin(url));
+  netLog(access.empty() ? "Credentials absent" : "Credentials present");
   {
     std::lock_guard lock(wsMetricsLock);
     ++wsMetrics.lastId;
@@ -310,21 +320,21 @@ bool session(const S &access, bool allowFallback) {
   }
   bool tls = url.rfind("wss://", 0) == 0;
   if (!tls && url.rfind("ws://", 0) != 0)
-    return wsFailure("esquema ServerURL invalido");
+    return wsFailure("esquema ServerURL invalido",0,"Configuration");
   S u = (tls ? "https://" : "http://") + url.substr(tls ? 6 : 5);
   std::wstring wide(u.begin(), u.end());
   URL_COMPONENTS parts{};
   parts.dwStructSize = sizeof parts;
   parts.dwHostNameLength = parts.dwUrlPathLength = DWORD(-1);
   if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts))
-    return wsFailure("WinHttpCrackUrl", GetLastError());
+    return wsFailure("WinHttpCrackUrl", GetLastError(),"Configuration");
   std::wstring host(parts.lpszHostName, parts.dwHostNameLength),
       path(parts.lpszUrlPath, parts.dwUrlPathLength);
-  netLog(S("DESTINO ") + (tls ? "wss://" : "ws://") +
-         S(host.begin(), host.end()) + ":" + std::to_string(parts.nPort) +
-         (path.empty() || path == L"/" ? "" : " ruta distinta de /"));
   if (!tls && !testEndpoint(host))
     return false;
+  if (!path.empty() && path != L"/")
+    netLog("Endpoint uses a non-root route; route text omitted");
+  netLog(tls ? "TLS requested with normal Windows certificate validation" : "Development endpoint uses plaintext");
   Handle h{WinHttpOpen(L"LSFD/0.1", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr,
                        nullptr, 0)};
   if (!h)
@@ -348,23 +358,31 @@ bool session(const S &access, bool allowFallback) {
     return wsFailure("politica WS", GetLastError());
   if (!WinHttpSetOption(r, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0))
     return wsFailure("activar WebSocket", GetLastError());
-  netLog("WS_INTENTO");
-  if (access.empty() && !development)
-    netLog("MFC sin credencial instalada");
+  constexpr DWORD observed = WINHTTP_CALLBACK_STATUS_RESOLVING_NAME |
+      WINHTTP_CALLBACK_STATUS_NAME_RESOLVED | WINHTTP_CALLBACK_STATUS_CONNECTING_TO_SERVER |
+      WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER | WINHTTP_CALLBACK_STATUS_REQUEST_SENT |
+      WINHTTP_CALLBACK_STATUS_SECURE_FAILURE;
+  if (WinHttpSetStatusCallback(r,connectionStatus,observed,0) == WINHTTP_INVALID_STATUS_CALLBACK) {
+    const auto error = GetLastError();
+    cadlog::event(cadlog::Level::Warning,"MFC","WinHTTP phase notification unavailable"+
+        cadlog::errorText(error,GetModuleHandleW(L"winhttp.dll")),"WinHTTP "+std::to_string(error));
+  }
   if (!access.empty()) {
     const bool legacy = sharedAccessFormat(access);
     const bool member = url == cadapi::mfcSocket() && memberPassFormat(access);
     if (!tls || (!legacy && !member))
-      return wsFailure("Credencial CAD invalida para el destino WSS");
+      return wsFailure("Credencial CAD invalida para el destino WSS",0,"Authentication");
     const auto header = L"Authorization: Bearer " +
                         std::wstring(access.begin(), access.end());
     if (!WinHttpAddRequestHeaders(r, header.c_str(), DWORD(-1), WINHTTP_ADDREQ_FLAG_ADD))
-      return wsFailure("Authorization", GetLastError());
+      return wsFailure("Attach credentials to upgrade", GetLastError(),"Authentication");
   }
+  netLog("WebSocket upgrade requested");
   if (!WinHttpSendRequest(r, nullptr, 0, nullptr, 0, 0, 0))
     return wsFailure("WinHttpSendRequest", GetLastError());
   if (!WinHttpReceiveResponse(r, nullptr))
     return wsFailure("WinHttpReceiveResponse", GetLastError());
+  if (tls) netLog("HTTPS response received with Windows TLS validation enabled");
   DWORD statusCode = 0, bytes = sizeof statusCode;
   if (WinHttpQueryHeaders(r,
                           WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
@@ -374,21 +392,31 @@ bool session(const S &access, bool allowFallback) {
       wsMetrics.last.status = statusCode;
       wsMetrics.last.latencyMs = duration_cast<milliseconds>(steady_clock::now() - began).count();
     }
-    netLog("HTTP " + std::to_string(statusCode));
+    netLog("HTTP " + std::to_string(statusCode)+" | elapsed "+std::to_string(elapsed())+" ms");
     if (statusCode == 401 && allowFallback && !cadFallbackAccess.empty() &&
         access != cadFallbackAccess) {
+      cadlog::event(cadlog::Level::Warning,"MFC","Authentication rejected; configured fallback will be tried","HTTP 401");
       // Release the rejected request before issuing a fresh upgrade.
       WinHttpCloseHandle(r.h);
       r.h = nullptr;
       return session(cadFallbackAccess, false);
     }
     if (statusCode != 101)
-      return wsFailure("WebSocket rechazado por HTTP");
+      return wsFailure("WebSocket upgrade rejected",0,
+          statusCode == 401 || statusCode == 403 ? "Authentication" :
+          statusCode == 429 || statusCode >= 500 ? "Server availability" : "HTTP upgrade",statusCode);
+  } else {
+    const auto error = GetLastError();
+    cadlog::event(cadlog::Level::Warning,"MFC","HTTP status could not be read"+
+        cadlog::errorText(error,GetModuleHandleW(L"winhttp.dll")),"WinHTTP "+std::to_string(error));
   }
   Handle socket{WinHttpWebSocketCompleteUpgrade(r, 0)};
   if (!socket)
     return wsFailure("WinHttpWebSocketCompleteUpgrade", GetLastError());
-  netLog("WS_CONECTADO");
+  netLog("WebSocket upgraded | elapsed "+std::to_string(elapsed())+" ms");
+  netLog(access.empty() ? "Connected without credentials; authentication not confirmed" :
+                           "Upgrade accepted with credentials");
+  cadlog::logger().state("ONLINE");
   retrying = false;
   online = true;
   {
@@ -470,6 +498,7 @@ bool session(const S &access, bool allowFallback) {
   });
   try {
     S buffer;
+    bool sessionLogged = false, snapshotLogged = false;
     while (online && connectOn) {
       char block[16384];
       DWORD size = 0;
@@ -489,16 +518,17 @@ bool session(const S &access, bool allowFallback) {
         if (closeResult)
           wsFailure("estado de cierre WS", closeResult);
         else
-          netLog("CIERRE_WS codigo=" + std::to_string(code));
+          netLog("WebSocket close "+std::to_string(code)+" | "+closeMeaning(code)+
+                 (len ? " | peer supplied free text (omitted)" : " | no peer text"));
         break;
       }
       if (buffer.size() + size > 8000000) {
-        wsFailure("mensaje demasiado grande");
+        wsFailure("mensaje demasiado grande",0,"Protocol");
         break;
       }
       if (kind != WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE &&
           kind != WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
-        wsFailure("trama WS no textual");
+        wsFailure("trama WS no textual",0,"Protocol");
         break;
       }
       buffer.append(block, size);
@@ -512,21 +542,24 @@ bool session(const S &access, bool allowFallback) {
           !m.contains("revision") || !m["revision"].is_number_integer() ||
           !m.contains("payload") ||
           !(m["payload"].is_object() || m["payload"].is_array())) {
-        wsFailure("protocolo o JSON incompatible");
+        wsFailure("protocolo o JSON incompatible",0,"Protocol");
         break;
       }
       if (m["event"] == "session" && m.contains("payload")) {
         auto &data = m["payload"];
         radioStatusSupported = data.value("radioStatus", false);
         iriSupported = data.value("iri", false);
-        netLog("SESION servidor=" + logId(data, "instance") +
-               " sesion=" + logId(data, "sessionId"));
+        if (!sessionLogged) {
+          netLog("MFC session received | protocolVersion=1 accepted");
+          sessionLogged = true;
+        }
       }
-      if (m["event"] == "snapshot")
-        netLog("DATOS_RECIBIDOS revision=" +
-               std::to_string(m.value("revision", 0LL)));
+      if (m["event"] == "snapshot" && !snapshotLogged) {
+        netLog("Initial CAD snapshot received | elapsed "+std::to_string(elapsed())+" ms");
+        snapshotLogged = true;
+      }
       if (m["event"] == "error")
-        netLog("SOLICITUD_RECHAZADA consultar registro del servidor");
+        cadlog::event(cadlog::Level::Debug,"MFC","MFC rejected an application request; private payload omitted");
       if (m["event"] == "iriResult" || m["event"] == "iriStatus") {
         std::lock_guard lock(gate);
         const auto &payload=m["payload"];
@@ -545,9 +578,9 @@ bool session(const S &access, bool allowFallback) {
       wsMetrics.lastValid = std::time(nullptr);
     }
   } catch (...) {
-    wsFailure("procesar respuesta");
+    wsFailure("procesar respuesta",0,"Protocol");
   }
-  netLog("DESCONECTADO");
+  netLog("WebSocket disconnected");
   radioStatusSupported = false;
   iriSupported = false;
   online = false;
@@ -567,19 +600,20 @@ bool session(const S &access, bool allowFallback) {
 }
 void network() {
 
-  logConnections = cfg("Connection", "LogConnections", "false") == "true";
   unsigned long long tries = 0;
   netLog(S("LSFD CAD " CAD_VERSION_LABEL " INICIO config.ini ") +
          (connectOn ? "autoconexion activa" : "autoconexion desactivada"));
   int delay = 1;
   while (!stoppingNetwork) {
     if (!connectOn) {
+      cadlog::logger().state("OFFLINE");
       std::unique_lock lock(reconnectLock);
       reconnectWake.wait_for(lock, 500ms, [] { return connectOn || stoppingNetwork; });
       continue;
     }
     try {
-      netLog("INTENTO " + std::to_string(++tries));
+      cadlog::logger().state("CONNECTING",true);
+      netLog("Connection attempt " + std::to_string(++tries));
       if (session(cadAccess, !development))
         delay = 1;
     } catch (...) {
@@ -595,16 +629,21 @@ void network() {
       connectOn = false;
       continue;
     }
-    if (connectOn)
-      netLog("REINTENTO en " + std::to_string(delay) + " s");
+    if (connectOn) {
+      cadlog::logger().state("RECONNECTING");
+      netLog("Reconnection wait " + std::to_string(delay) + " s");
+    } else
+      cadlog::logger().state("OFFLINE");
     std::unique_lock lock(reconnectLock);
     reconnectWake.wait_for(lock, seconds(delay), [] { return stoppingNetwork.load(); });
     delay = std::min(30, delay * 2);
   }
+  cadlog::logger().state("OFFLINE");
 }
 void configureCadAccess() {
   cadFallbackAccess.clear();
   development = cfg("Connection", "Profile", "production") == "development";
+  netLog(development ? "Configuration profile: development" : "Configuration profile: production");
   url = development ? cfg("Development", "ServerURL",
                            cfg("Connection", "ServerURL", cadapi::devSocket).c_str())
                     : cadapi::mfcSocket();

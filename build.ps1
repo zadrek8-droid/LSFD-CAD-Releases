@@ -11,8 +11,12 @@ foreach($f in "$m/src/buffer.c","$m/src/hook.c","$m/src/trampoline.c","$m/src/hd
 $o="$objectDir/"+[IO.Path]::GetFileName($f)+".o"
 if(!(Test-Path $o)){& $cc @flags -c $f -o $o;if($LASTEXITCODE){exit 1}}
 }
+$commit = & git rev-parse --verify HEAD 2>$null
+if (!$commit -or $commit -notmatch '^[a-f0-9]{40}$') { $commit = 'unknown' }
+$buildInfo = Join-Path (Resolve-Path $objectDir).Path 'build_commit.h'
+Set-Content -LiteralPath $buildInfo -Encoding ASCII -Value ('#define CAD_BUILD_COMMIT "' + $commit + '"')
 $windres=$cc.Replace('clang.exe','windres.exe')
 & $windres -i client/version.rc -o "$objectDir/version-res.o" -O coff
 if($LASTEXITCODE){exit 1}
-& $cpp @flags -std=c++17 -shared client/main.cpp (Get-ChildItem "$objectDir/*.o").FullName -o build/github/LSFD_CAD.asi -ld3d9 -lgdi32 -limm32 -ldwmapi -lwinhttp -liphlpapi -lws2_32 -lwinmm -lshell32 -lwindowscodecs -lole32 -luuid -s
+& $cpp @flags -std=c++17 -include "$buildInfo" -shared client/main.cpp (Get-ChildItem "$objectDir/*.o").FullName -o build/github/LSFD_CAD.asi -ld3d9 -lgdi32 -limm32 -ldwmapi -lwinhttp -liphlpapi -lws2_32 -lwinmm -lshell32 -lwindowscodecs -lole32 -luuid -s
 if($LASTEXITCODE){exit 1}
