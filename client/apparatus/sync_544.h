@@ -24,6 +24,25 @@ inline void applyOutriggers(Vehicle &v) {
 
 namespace sync {
 inline constexpr auto profile = "tiller-544-v131";
+inline constexpr ULONGLONG responseTimeout = 1800, retryDelay = 1200;
+
+inline const char *rejection(const S &code) {
+  if (code == "busy") return "Otro jugador opera este Tiller.";
+  if (code == "instance") return "Cambio la instancia del Tiller.";
+  if (code == "identity") return "MFC no reconoce este aparato o ambito.";
+  if (code == "unsupported") return "MFC no admite esta version de sincronizacion.";
+  if (code == "observer") return "Este servidor MFC aun restringe las concesiones publicas.";
+  if (code == "unverified") return "MFC espera confirmar la observacion del Tiller.";
+  if (code == "capacity") return "MFC alcanzo el limite de aparatos observados.";
+  if (code == "position") return "MFC rechazo la posicion del aparato.";
+  if (code == "scope") return "MFC rechazo el ambito de SA-MP.";
+  if (code == "lease") return "MFC rechazo la concesion vencida o ajena.";
+  if (code == "range") return "MFC rechazo un estado fuera de los limites.";
+  if (code == "interlock") return "MFC rechazo la maniobra por un seguro del aparato.";
+  if (code == "sequence") return "MFC rechazo una secuencia de movimiento anterior.";
+  if (code == "rate") return "MFC rechazo el exceso de solicitudes.";
+  return "MFC rechazo la solicitud del aparato.";
+}
 
 struct Link {
   const void *root = nullptr, *clump = nullptr;
@@ -31,6 +50,8 @@ struct Link {
   Vehicle *vehicle = nullptr;
   S epoch, lease, watchRequest, acquireRequest, renewRequest;
   J latest, sent;
+  const char *controlError = nullptr, *watchError = nullptr;
+  ULONGLONG retryAt = 0;
   ULONGLONG watched = 0, requested = 0, renewed = 0, renewSent = 0, sentAt = 0;
   int revision = -1, seq = 0;
   bool busy = false, wanted = false, applied = false, controlsPending = false;
@@ -40,6 +61,8 @@ struct Link {
 
 inline bool enabled = false, joined = false;
 inline S scope, joinRequest;
+inline ULONGLONG joinSent = 0;
+inline const char *joinError = nullptr;
 inline std::map<int,Link> links;
 inline std::map<Vehicle *,int> ids;
 
@@ -53,6 +76,8 @@ inline void clear() {
   scope.clear();
   joinRequest.clear();
   joined = false;
+  joinSent = 0;
+  joinError = nullptr;
 }
 inline void receive(const S &op, const J &m) {
   if (op == "lost" || op == "connected") {
@@ -71,6 +96,12 @@ inline void receive(const S &op, const J &m) {
   if (op == "apparatus.snapshot" && rid == joinRequest && !joinRequest.empty()) {
     joined = p.value("scope",S{}) == scope;
     joinRequest.clear();
+    joinError = nullptr;
+    return;
+  }
+  if (op == "apparatus.error" && !joinRequest.empty() && rid == joinRequest) {
+    joinError = rejection(p.value("code",S{}));
+    joinRequest.clear();
     return;
   }
   auto it = links.find(p.value("vehicle",-1));
@@ -84,11 +115,15 @@ inline void receive(const S &op, const J &m) {
     return;
   }
   if (op == "apparatus.error") {
-    if (rid == link.acquireRequest) {
-      link.acquireRequest.clear();
-      link.busy = p.value("code",S{}) == "busy";
-    }
     const auto code = p.value("code",S{});
+    if (!link.watchRequest.empty() && rid == link.watchRequest)
+      link.watchError = rejection(code);
+    if (!link.acquireRequest.empty() && rid == link.acquireRequest) {
+      link.acquireRequest.clear();
+      link.controlError = rejection(code);
+      link.retryAt = GetTickCount64()+retryDelay;
+      link.busy = code == "busy";
+    }
     if (!link.lease.empty() && (code == "range" || code == "sequence" ||
                                code == "rate" || code == "interlock")) {
       send("release",it->first,link,{{"lease",link.lease}});
@@ -117,6 +152,7 @@ inline void receive(const S &op, const J &m) {
       link.revision = -1;
     }
     link.epoch = epoch;
+    link.watchError = nullptr;
   }
   if (op == "apparatus.reset") {
     if (link.epoch.empty())
@@ -134,12 +170,18 @@ inline void receive(const S &op, const J &m) {
     return;
   link.revision = rev;
   link.latest = p.at("state");
+  if (link.busy && !p.value("busy",false)) {
+    link.controlError = nullptr;
+    link.retryAt = 0;
+  }
   link.busy = p.value("busy",false);
   if (!link.busy)
     link.lease.clear();
-  if (op == "apparatus.acquired" && rid == link.acquireRequest) {
+  if (op == "apparatus.acquired" && !link.acquireRequest.empty() && rid == link.acquireRequest) {
     link.acquireRequest.clear();
     link.lease = p.value("lease",S{});
+    link.controlError = nullptr;
+    link.retryAt = 0;
     link.renewSent = link.renewed = GetTickCount64();
     link.stationary = false;
     link.seq = 0;
@@ -225,8 +267,14 @@ inline void begin(ULONGLONG now, bool connected) {
   if (scope.empty())
     return;
   if (!joined) {
-    if (joinRequest.empty())
+    if (!joinRequest.empty() && now-joinSent >= responseTimeout) {
+      joinRequest.clear();
+      joinError = "MFC no confirmo el ambito de SA-MP.";
+    }
+    if (joinRequest.empty() && (!joinSent || now-joinSent >= responseTimeout+retryDelay)) {
       joinRequest = sendOp("apparatus.sync",{{"v",1},{"op","join"},{"scope",scope}});
+      joinSent = now;
+    }
     return;
   }
   auto pool = reinterpret_cast<void *(__thiscall *)(void *)>(samp.base+0x1180)(net);
@@ -253,7 +301,7 @@ inline void begin(ULONGLONG now, bool connected) {
     }
     const bool wreck = !(at<float>(car,0x4C0) > 0);
     if (wreck && !link.wreck && !link.epoch.empty()) {
-      send("reset",id,link);
+      send("reset",id,link,{{"lease",link.lease}});
       link.lease.clear();
       link.epoch.clear();
     }
@@ -289,26 +337,38 @@ inline const char *control(Vehicle &v, bool request) {
   if (!syncProfile(v))
     return nullptr;
   if (!online || !enabled || !joined)
-    return "MFC sin sincronizacion disponible.";
+    return joinError ? joinError : "MFC sin sincronizacion disponible.";
   auto *link = get(v);
   if (!link || link->epoch.empty() || !link->applied)
-    return "Verificando identidad del Tiller.";
+    return link && link->watchError ? link->watchError :
+        link && link->controlError ? link->controlError : "Verificando identidad del Tiller.";
   const auto now = GetTickCount64();
   if (!link->lease.empty() && now-link->renewed > 2000) {
     link->lease.clear();
     link->applied = false;
     return "Concesion MFC vencida.";
   }
-  if (request) {
-    link->wanted = true;
-    if (link->lease.empty() && !link->busy && now-link->requested >= 900) {
-      link->acquireRequest = send("acquire",ids.at(&v),*link);
-      link->requested = now;
-    }
+  if (!link->acquireRequest.empty() && now-link->requested >= responseTimeout) {
+    link->acquireRequest.clear();
+    link->controlError = "MFC no respondio. Se puede volver a intentar.";
+    link->retryAt = now+retryDelay;
   }
+  link->wanted = request;
   if (!link->lease.empty())
     return nullptr;
-  return link->busy ? "Otro jugador opera este Tiller." : "Solicitando control a MFC.";
+  if (request && link->acquireRequest.empty() && now >= link->retryAt) {
+    link->acquireRequest = send("acquire",ids.at(&v),*link);
+    link->requested = now;
+    if (link->acquireRequest.empty()) {
+      link->controlError = "No se pudo enviar la solicitud a MFC.";
+      link->retryAt = now+retryDelay;
+    }
+  }
+  if (link->controlError)
+    return link->controlError;
+  if (!link->acquireRequest.empty())
+    return "Solicitando control a MFC.";
+  return link->busy ? rejection("busy") : nullptr;
 }
 
 inline void end(ULONGLONG now) {

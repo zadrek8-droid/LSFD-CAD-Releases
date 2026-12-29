@@ -512,7 +512,7 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
   }
   const char *syncBlocked = nullptr;
   if (live && vehicle && vehicle->poweredAerial) {
-    syncBlocked = sync::control(*vehicle,true);
+    syncBlocked = sync::control(*vehicle,!io.AppFocusLost);
     auto *link = sync::get(*vehicle);
     if (syncBlocked || (link && link->controlsPending))
       stopCommands();

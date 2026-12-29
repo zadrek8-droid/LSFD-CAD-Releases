@@ -1,14 +1,14 @@
 # Protocolo Apparatus Sync
 
-Apparatus Sync se negocia con `session.payload.apparatusSyncVersion = 1`. Conserva el sobre WebSocket MFC con `protocolVersion: 1`. Las solicitudes autenticadas usan `event: "apparatus.sync"` y un `payload` con `v: 1` y `op`. Las respuestas de este módulo incluyen `profile: "tiller-544-v131"`. Los clientes sin suscripción siguen recibiendo los eventos habituales del CAD.
+Apparatus Sync se negocia con `session.payload.apparatusSyncVersion = 1`. Conserva el sobre WebSocket MFC con `protocolVersion: 1`. Las sesiones públicas y las de miembro usan `event: "apparatus.sync"` y un `payload` con `v: 1` y `op`. Las respuestas de este módulo incluyen `profile: "tiller-544-v131"`. Los clientes sin suscripción siguen recibiendo los eventos habituales del CAD.
 
 | Operación | Solicitud y respuesta |
 | --- | --- |
 | `join`, `leave` | Seleccionan la sesión de juego por host y puerto de SA-MP. `join` confirma con `apparatus.snapshot`. |
 | `watch`, `unwatch` | Abren y renuevan una observación del ID de red con una posición aproximada del vehículo. `apparatus.snapshot` entrega la pose inicial. `unwatch` retira una observación al salir de alcance o streaming. |
-| `acquire`, `renew`, `release` | Gestionan la concesión. `apparatus.acquired` devuelve el token privado al operador. `apparatus.renewed` confirma la renovación. Cierre de sesión, pérdida de observación o expiración liberan el control. |
+| `acquire`, `renew`, `release` | Gestionan la concesión. `apparatus.acquired` devuelve el token privado al operador. `apparatus.renewed` confirma la renovación y `apparatus.released` confirma una liberación explícita. Cierre de sesión, pérdida de observación o expiración liberan el control. |
 | `update` | Usa token, revisión de instancia y secuencia creciente del operador. `apparatus.updated` confirma al operador y `apparatus.state` distribuye la revisión y la pose a los observadores. |
-| `reset` | Una observación activa puede informar la destrucción detectada del vehículo. `apparatus.reset` devuelve la pose original y retira la observación anterior. |
+| `reset` | Una sesión pública con la concesión de la instancia puede informar la destrucción detectada. Si hay concesión activa, cualquier otra sesión recibe `busy`. `apparatus.reset` devuelve la pose original y retira la observación anterior. |
 | Errores | `apparatus.error` indica ocupación, identidad sin verificar, concesión inválida, revisión obsoleta, frecuencia, rango o interbloqueo. |
 
 ## Identidad y streaming
@@ -17,7 +17,13 @@ La clave usa el host y puerto de la conexión de SA-MP, el ID de red de la pisci
 
 El `epoch` de MFC delimita una observación continua y sus revisiones, sin atribuir una generación de SA-MP. Para entregar una pose existente a un cliente nuevo, MFC exige una señal posterior a su solicitud de otro observador que conserva el vehículo y reporta una posición compatible. Cuando desaparece el último observador, la revisión se descarta. Un ID reutilizado sin continuidad empieza en reposo. MFC mantiene las poses en memoria, con 256 vehículos por sesión, hasta 64 observaciones por cliente y expiración de 2,6 segundos. El cliente limita su caché a 24 vehículos.
 
-El streaming normal solo retira la observación del cliente. Una destrucción detectada reinicia el estado. Un respawn que sustituya la instancia local invalida esa observación y exige verificarla de nuevo. El ASI no puede certificar un respawn que mantenga el mismo ID e instancia local sin una señal observable. Si se pierde toda continuidad, incluso en un reinicio de MFC, se descarta la pose anterior.
+El streaming normal solo retira la observación del cliente. La destrucción detectada por un operador con concesión reinicia el estado. Un respawn que sustituya la instancia local invalida esa observación y exige verificarla de nuevo. El ASI no puede certificar un respawn que mantenga el mismo ID e instancia local sin una señal observable. Si se pierde toda continuidad, incluso en un reinicio de MFC, se descarta la pose anterior.
+
+## Sesión y concesión
+
+MFC asigna una sesión al aceptar el WebSocket y la usa en el servidor para identificar al titular. El ASI no declara identidad de jugador. El primer observador puede iniciar la instancia y cada observador adicional pasa la comprobación de continuidad. El operador recibe su concesión solo por su WebSocket. Durante el control, renovar, actualizar o liberar exige la sesión titular y el token de esa instancia.
+
+Las solicitudes de E (aeroescala) y R (estabilizadores) comparten la concesión y usan el identificador de solicitud para correlacionar la respuesta. El ASI muestra el motivo devuelto por MFC. Si no llega respuesta en 1,8 segundos, se cancela la espera y se puede reintentar tras 1,2 segundos. MFC registra solicitud, concesión, rechazo y liberación con el ID de red del vehículo y, cuando aplica, un motivo interno.
 
 ## Pose y control
 

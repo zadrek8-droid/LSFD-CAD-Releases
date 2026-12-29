@@ -4,7 +4,7 @@ const {service} = require("../src/apparatus-sync");
 
 test("Tiller lease expiration, rate and unobserved network ID reuse", () => {
   let now = 1000;
-  const a = {cadAuthenticated:true}, b = {cadAuthenticated:true}, outsider = {};
+  const a = {publicObserver:true,sid:"a"}, b = {publicObserver:true,sid:"b"}, outsider = {};
   const events = [];
   const api = service((c,event,p)=>events.push({c,event,p}),()=>now);
   const call = (c,op,data={}) => {

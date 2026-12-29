@@ -1,3 +1,9 @@
+## LSFD CAD V1.4.3
+
+- E y R solicitan automáticamente la misma concesión exclusiva del Tiller por sesión pública de MFC.
+- MFC confirma la concesión, la renovación y la liberación. El ASI muestra los rechazos y reintenta tras una espera acotada.
+- Las operaciones de Dispatcher conservan sus permisos y su PIN. [Instalación y verificación](docs/release-v1.4.3.md)
+
 ## LSFD CAD V1.4.2
 
 - Conexión automática a MFC como Observador desde una instalación limpia.

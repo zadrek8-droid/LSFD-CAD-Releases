@@ -16,7 +16,7 @@ const panelStopped = s => ({ ...s, motion:false, returning:0 });
 const sameAerial = (a,b) => a.extension === b.extension &&
   a.rotation === b.rotation && a.elevation === b.elevation;
 
-function service(send, clock = () => performance.now()) {
+function service(send, clock = () => performance.now(), log = () => {}) {
   const rooms = new Map(), clients = new Map();
   const emit = (c,event,p,rid) => send(c,"apparatus."+event,{...p,profile},rid);
   const body = entry => ({ vehicle:entry.id, epoch:entry.epoch, rev:entry.rev,
@@ -24,8 +24,9 @@ function service(send, clock = () => performance.now()) {
   const broadcast = (e,event="state") => {
     for (const c of e.watchers.keys()) emit(c,event,body(e));
   };
-  function release(e) {
+  function release(e, reason) {
     if (!e.owner) return;
+    log("APPARATUS_RELEASED",{vehicle:e.id,reason});
     e.owner = null;
     e.state = panelStopped(e.state);
     ++e.rev;
@@ -36,8 +37,8 @@ function service(send, clock = () => performance.now()) {
     if (!e) return;
     e.watchers.delete(c);
     client.entries.delete(id);
-    if (e.owner?.c === c) release(e);
-    if (![...e.watchers.keys()].some(watcher => !watcher.publicObserver)) {
+    if (e.owner?.sid === c.sid) release(e,"unwatch");
+    if (!e.watchers.size) {
       e.state = zero();
       broadcast(e,"reset");
       for (const watcher of e.watchers.keys()) clients.get(watcher).entries.delete(id);
@@ -55,13 +56,18 @@ function service(send, clock = () => performance.now()) {
   function expire(e, now) {
     for (const [watcher,witness] of e.watchers)
       if (now-witness.at > witnessMs) unwatch(watcher,clients.get(watcher),e.id);
-    if (e.owner && now >= e.owner.until) release(e);
+    if (e.owner && now >= e.owner.until) release(e,"expired");
   }
   function handle(c,p,rid) {
-    const fail = code => emit(c,"error",{vehicle:p.vehicle,code},rid);
-    if ((!c.cadAuthenticated && !c.publicObserver) || p.v !== 1) return fail("unsupported");
-    if (c.publicObserver && !["join","leave","watch","unwatch"].includes(p.op))
-      return fail("observer");
+    const vehicle = Number.isInteger(p.vehicle) && numeric(p.vehicle,0,1999) ? p.vehicle : undefined;
+    const acquire = p.op === "acquire";
+    if (acquire) log("APPARATUS_ACQUIRE",{vehicle});
+    const fail = code => {
+      if (acquire) log("APPARATUS_REJECTED",{vehicle,code});
+      emit(c,"error",{vehicle,code},rid);
+    };
+    if (!c.sid || (!c.cadAuthenticated && !c.publicObserver) || p.v !== 1)
+      return fail("unsupported");
     const now = clock();
     if (p.op === "leave") { disconnect(c); return; }
     if (p.op === "join") {
@@ -83,7 +89,6 @@ function service(send, clock = () => performance.now()) {
       if (!Array.isArray(p.position) || p.position.length !== 3 || !p.position.every(x=>numeric(x,-20000,20000)))
         return fail("position");
       if (!e) {
-        if (c.publicObserver) return fail("unverified");
         if (client.room.size >= 256 || client.entries.size >= 64) return fail("capacity");
         e = {id,epoch:randomUUID(),rev:0,state:zero(),watchers:new Map(),owner:null,heartbeat:0};
         client.room.set(id,e);
@@ -95,8 +100,7 @@ function service(send, clock = () => performance.now()) {
           pending = {epoch:e.epoch,after:e.heartbeat};
           client.pending.set(id,pending);
         }
-        if (![...e.watchers].some(([watcher,w])=>!watcher.publicObserver &&
-            w.heartbeat > pending.after && near(w.position,p.position)))
+        if (![...e.watchers].some(([,w])=>w.heartbeat > pending.after && near(w.position,p.position)))
           return fail("unverified");
         client.pending.delete(id);
       }
@@ -113,7 +117,9 @@ function service(send, clock = () => performance.now()) {
     if (!e || !e.watchers.has(c) || e.epoch !== p.epoch) return fail("instance");
     if (p.op === "unwatch") { unwatch(c,client,id); return; }
     if (p.op === "reset") {
-      e.owner = null;
+      if (e.owner && e.owner.sid !== c.sid) return fail("busy");
+      if (c.publicObserver && (!e.owner || e.owner.token !== p.lease)) return fail("lease");
+      release(e,"reset");
       e.epoch = randomUUID();
       e.state = zero();
       e.rev = 0;
@@ -123,18 +129,23 @@ function service(send, clock = () => performance.now()) {
       return;
     }
     if (p.op === "acquire") {
-      if (e.owner && e.owner.c !== c) return fail("busy");
+      if (e.owner && e.owner.sid !== c.sid) return fail("busy");
       if (!e.owner) {
-        e.owner = {c,token:randomUUID(),seq:0,until:now+leaseMs,at:now,tokens:5};
+        e.owner = {sid:c.sid,token:randomUUID(),seq:0,until:now+leaseMs,at:now,tokens:5};
         ++e.rev;
         broadcast(e);
       }
+      log("APPARATUS_ACQUIRED",{vehicle:id});
       emit(c,"acquired",{...body(e),lease:e.owner.token},rid);
       return;
     }
     const owner = e.owner;
-    if (owner?.c !== c || owner.token !== p.lease) return fail("lease");
-    if (p.op === "release") { release(e); return; }
+    if (owner?.sid !== c.sid || owner.token !== p.lease) return fail("lease");
+    if (p.op === "release") {
+      release(e,"operator");
+      emit(c,"released",{vehicle:id,epoch:e.epoch},rid);
+      return;
+    }
     if (p.op === "renew") {
       owner.until = now+leaseMs;
       emit(c,"renewed",{vehicle:e.id,epoch:e.epoch},rid);

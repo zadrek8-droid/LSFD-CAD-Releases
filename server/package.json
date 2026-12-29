@@ -1,6 +1,6 @@
 {
   "name": "lsfd-dispatch",
-  "version": "1.0.4",
+  "version": "1.4.3",
   "description": "LSFD CAD dispatch service",
   "main": "dist/server.js",
   "type": "commonjs",

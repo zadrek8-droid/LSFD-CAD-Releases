@@ -163,45 +163,65 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   const watch = (peer,event="snapshot",extra={}) =>
     sync(peer,"watch",event,{position:[8,4,2],...extra});
   const join = peer => sync(peer,"join","snapshot",{scope});
+  const publicPeer = client(url, {}, t);
+  assert.equal((await publicPeer.next("session")).payload.role,"Observer");
+  assert.equal(publicPeer.http(),101);
+  await publicPeer.next("snapshot");
+  await join(observer);
+  await join(publicPeer);
+  const initial = (await watch(observer)).payload;
+  const epoch = initial.epoch;
+  assert.equal((await watch(publicPeer,"error")).payload.code,"unverified");
+  await watch(observer);
+  assert.equal((await watch(publicPeer)).payload.epoch,epoch);
+
+  const owner = (await sync(observer,"acquire","acquired",{epoch})).payload;
+  assert.equal((await sync(publicPeer,"acquire","error",{epoch,playerId:42})).payload.code,"busy");
+  for (const op of ["reset","update","release","renew"])
+    assert.equal((await sync(publicPeer,op,"error",{epoch,lease:owner.lease})).payload.code,
+      op === "reset" ? "busy" : "lease");
+  await sync(observer,"renew","renewed",{epoch,lease:owner.lease});
+  const update = (peer,seq,state,result="updated",extra={}) =>
+    sync(peer,"update",result,{epoch,lease:owner.lease,seq,stationary:true,state,...extra});
+  const supports = {...initial.state,supports:1,motion:true};
+  assert.equal((await update(observer,1,{...supports,rotation:5},"error")).payload.code,"interlock");
+  assert.equal((await update(observer,1,supports,"error",{stationary:false})).payload.code,"interlock");
+  await update(observer,1,supports);
+  let observed;
+  do { observed = (await publicPeer.next("apparatus.state")).payload; }
+  while (observed.state.supports !== 1);
+  assert.equal(observed.state.rotation,0);
+  const deployed = {...supports,rotation:7,returning:2};
+  await update(observer,2,deployed);
+  assert.equal((await update(observer,1,supports,"error")).payload.code,"sequence");
+  assert.equal((await update(observer,3,{...deployed,elevation:80},"error")).payload.code,"range");
+  do { observed = (await publicPeer.next("apparatus.state")).payload; }
+  while (observed.state.rotation !== 7);
+  assert.equal(observed.state.supports,1);
+  assert.equal(observed.state.returning,2);
+  assert.equal(observed.lease,undefined);
+
+  await sync(observer,"release","released",{epoch,lease:owner.lease});
+  const successor = (await sync(publicPeer,"acquire","acquired",{epoch})).payload;
+  assert.notEqual(successor.lease,owner.lease);
+  assert.equal(successor.state.rotation,7);
+  assert.equal((await update(observer,3,supports,"error")).payload.code,"lease");
+  await update(publicPeer,1,{...supports,rotation:8},"updated",{lease:successor.lease});
+  await update(publicPeer,2,{...supports,rotation:7},"updated",{lease:successor.lease});
+  await sync(publicPeer,"release","released",{epoch,lease:successor.lease});
+
   await join(dispatcher);
   await join(first);
-  await join(observer);
-  assert.equal((await watch(observer,"error")).payload.code,"unverified");
-  const initial = (await watch(dispatcher)).payload;
-  const epoch = initial.epoch;
-  assert.equal((await watch(observer,"error")).payload.code,"unverified");
-  await watch(dispatcher);
-  assert.equal((await watch(observer)).payload.epoch,epoch);
-  for (const op of ["acquire","reset","update","release","renew"])
-    assert.equal((await sync(observer,op,"error",{epoch})).payload.code,"observer");
+  assert.equal((await watch(dispatcher,"error")).payload.code,"unverified");
+  await watch(observer);
+  assert.equal((await watch(dispatcher)).payload.epoch,epoch);
   assert.equal((await watch(first,"error")).payload.code,"unverified");
   await watch(dispatcher);
   assert.equal((await watch(first)).payload.epoch,epoch);
   const other = (await watch(first,"snapshot",{vehicle:88})).payload;
   assert.notEqual(other.epoch,epoch);
-  const owner = (await sync(dispatcher,"acquire","acquired",{epoch})).payload;
-  assert.equal((await sync(first,"acquire","error",{epoch})).payload.code,"busy");
   const otherOwner = (await sync(first,"acquire","acquired",{vehicle:88,epoch:other.epoch})).payload;
   assert.equal(otherOwner.state.supports,0);
-  const update = (peer,seq,state,result="updated",extra={}) =>
-    sync(peer,"update",result,{epoch,lease:owner.lease,seq,stationary:true,state,...extra});
-  const supports = {...initial.state,supports:1,motion:true};
-  assert.equal((await update(dispatcher,1,{...supports,rotation:5},"error")).payload.code,"interlock");
-  assert.equal((await update(dispatcher,1,supports,"error",{stationary:false})).payload.code,"interlock");
-  await update(dispatcher,1,supports);
-  const deployed = {...supports,rotation:7,returning:2};
-  await update(dispatcher,2,deployed);
-  assert.equal((await update(dispatcher,1,supports,"error")).payload.code,"sequence");
-  assert.equal((await update(dispatcher,3,{...deployed,elevation:80},"error")).payload.code,"range");
-  let observed;
-  do { observed = (await first.next("apparatus.state")).payload; } while (observed.state.rotation !== 7);
-  assert.equal(observed.state.supports,1);
-  let observedPublic;
-  do { observedPublic = (await observer.next("apparatus.state")).payload; }
-  while (observedPublic.state.rotation !== 7);
-  assert.equal(observedPublic.state.supports,1);
-  assert.equal(observedPublic.lease,undefined);
-  assert.equal(observed.state.returning,2);
   assert.equal((await watch(first,"snapshot",{vehicle:88})).payload.state.supports,0);
 
   const late = client(url,memberHeaders,t);

@@ -26,7 +26,8 @@ const publicSnapshot = {
   types: {}, cards: {}, templates: {}, locations: {streets: [], areas: []},
 };
 const publicEvents = new Set(["session","snapshot","clock","ack","error",
-  "apparatus.snapshot","apparatus.state","apparatus.reset","apparatus.error"]);
+  "apparatus.snapshot","apparatus.state","apparatus.reset","apparatus.error",
+  "apparatus.acquired","apparatus.renewed","apparatus.updated","apparatus.released"]);
 const maxObservers = 128;
 let observers = 0, upgradeTokens = 32, lastUpgrade = performance.now();
 const sarp = createSarp(env);
@@ -174,7 +175,7 @@ const recentRadio = new Map();
 const radioDedupMs = 30000;
 // Only trusted server lifecycle code may register a verified instance.
 const apparatus = require("./apparatus").service(send);
-const apparatusSync = require("./apparatus-sync").service(send);
+const apparatusSync = require("./apparatus-sync").service(send,undefined,log);
 let nextPhysics = performance.now()+50;
 setInterval(()=>{
   const now=performance.now();
