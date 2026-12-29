@@ -42,7 +42,8 @@ try {
     '[Connection]','[Notifications]','SoundEnabled=false')
   $log = Join-Path $client 'LSFD_CAD.log'
   & "$work/host.exe" $asi anonymous
-  if ($LASTEXITCODE) { throw 'The public package did not reach the protected production endpoint as expected.' }
+  if ($LASTEXITCODE) { throw 'The clean public package did not pause for missing credentials.' }
+  Remove-Item -LiteralPath $log
   $testPass = Join-Path $profile 'member-pass.txt'
   Set-Content -LiteralPath $testPass -Encoding ASCII -Value ('mfc1.' + ('a' * 134))
   & "$work/host.exe" $asi rejected
