@@ -37,7 +37,12 @@ function service(send, clock = () => performance.now()) {
     e.watchers.delete(c);
     client.entries.delete(id);
     if (e.owner?.c === c) release(e);
-    if (!e.watchers.size) client.room.delete(id);
+    if (![...e.watchers.keys()].some(watcher => !watcher.publicObserver)) {
+      e.state = zero();
+      broadcast(e,"reset");
+      for (const watcher of e.watchers.keys()) clients.get(watcher).entries.delete(id);
+      client.room.delete(id);
+    }
   }
   function disconnect(c) {
     const client = clients.get(c);
@@ -54,7 +59,9 @@ function service(send, clock = () => performance.now()) {
   }
   function handle(c,p,rid) {
     const fail = code => emit(c,"error",{vehicle:p.vehicle,code},rid);
-    if (!c.cadAuthenticated || p.v !== 1) return fail("unsupported");
+    if ((!c.cadAuthenticated && !c.publicObserver) || p.v !== 1) return fail("unsupported");
+    if (c.publicObserver && !["join","leave","watch","unwatch"].includes(p.op))
+      return fail("observer");
     const now = clock();
     if (p.op === "leave") { disconnect(c); return; }
     if (p.op === "join") {
@@ -76,6 +83,7 @@ function service(send, clock = () => performance.now()) {
       if (!Array.isArray(p.position) || p.position.length !== 3 || !p.position.every(x=>numeric(x,-20000,20000)))
         return fail("position");
       if (!e) {
+        if (c.publicObserver) return fail("unverified");
         if (client.room.size >= 256 || client.entries.size >= 64) return fail("capacity");
         e = {id,epoch:randomUUID(),rev:0,state:zero(),watchers:new Map(),owner:null,heartbeat:0};
         client.room.set(id,e);
@@ -87,7 +95,8 @@ function service(send, clock = () => performance.now()) {
           pending = {epoch:e.epoch,after:e.heartbeat};
           client.pending.set(id,pending);
         }
-        if (![...e.watchers.values()].some(w=>w.heartbeat > pending.after && near(w.position,p.position)))
+        if (![...e.watchers].some(([watcher,w])=>!watcher.publicObserver &&
+            w.heartbeat > pending.after && near(w.position,p.position)))
           return fail("unverified");
         client.pending.delete(id);
       }

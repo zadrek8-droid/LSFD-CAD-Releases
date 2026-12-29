@@ -21,38 +21,27 @@ int wmain(int argc,wchar_t **argv) {
   unsigned status = 0;
   const auto deadline = GetTickCount64()+20000;
   while (GetTickCount64()<deadline) {
-    bool connected = false, session = false, snapshot = false, offline = false, missing = false;
-    unsigned attempts = 0;
+    bool connected = false, session = false, snapshot = false, online = false;
+    bool observer = false, sawRejection = false;
     std::ifstream stream(log);
     for (std::string line; std::getline(stream,line);) {
       const auto index = line.find(" [MFC] ");
       const auto event = index != std::string::npos ? line.substr(index+7) : std::string{};
       if (event.rfind("HTTP ",0)==0) {
         status = static_cast<unsigned>(std::strtoul(event.c_str()+5,nullptr,10));
-        connected = session = snapshot = false;
+        sawRejection |= status==401;
+        connected = session = snapshot = observer = false;
       }
-      attempts += event.rfind("Connection attempt ",0)==0;
-      missing |= event.rfind("Authorization required; no usable credentials",0)==0;
-      offline |= line.find(" -> OFFLINE")!=std::string::npos;
+      online |= event.find(" -> ONLINE")!=std::string::npos;
+      observer |= event.rfind("Public Observer session active",0)==0;
       connected |= event.rfind("WebSocket upgraded",0)==0;
       session |= event.rfind("MFC session received",0)==0;
       snapshot |= event.rfind("Initial CAD snapshot received",0)==0;
     }
-    if (anonymous && missing && !attempts) {
-      std::puts("Clean public archive paused for missing credentials");
-      return 0;
-    }
-    if (rejected && status==401 && offline) {
-      const auto now = GetTickCount64();
-      static const auto rejectedAt = now;
-      if (attempts != 1) return 4;
-      if (now-rejectedAt >= 3300) {
-        std::puts("Invalid pass: HTTP 401, OFFLINE, one attempt");
-        return 0;
-      }
-    }
-    if (!anonymous && !rejected && status==101 && connected && session && snapshot) {
-      std::puts("Packaged ASI: HTTP 101, authenticated session and initial snapshot");
+    if (status==101 && connected && session && snapshot && online &&
+        observer==(anonymous || rejected) && sawRejection==rejected) {
+      std::puts(observer ? "Packaged ASI: HTTP 101, ONLINE as Observer and initial snapshot" :
+                           "Packaged ASI: HTTP 101, ONLINE with existing access and initial snapshot");
       return 0;
     }
     Sleep(50);

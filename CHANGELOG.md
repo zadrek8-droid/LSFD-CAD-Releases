@@ -1,3 +1,9 @@
+## LSFD CAD V1.4.2
+
+- Conexión automática a MFC como Observador desde una instalación limpia.
+- Los observadores reciben la pose de Apparatus Sync con permisos de solo lectura y un estado inicial sin datos operativos.
+- Los accesos existentes conservan la autorización de miembro y el PIN de Dispatcher. API Diagnostics muestra el rol de acceso público. [Instalación y diagnóstico](docs/release-v1.4.2.md)
+
 ## LSFD CAD V1.4.1
 
 - Instalación pública con pase individual en LocalAppData y recarga manual con **Connect** al renovar.

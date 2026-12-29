@@ -97,14 +97,14 @@ bool development;
 S cadAccess, cadFallbackAccess;
 enum class CredentialState { Missing, Invalid, Member, Legacy, Development };
 std::atomic<CredentialState> credentialState{CredentialState::Missing};
-std::atomic_bool reloadCadAccess{false};
+std::atomic_bool reloadCadAccess{false}, publicObserverSession{false};
 const char *credentialLabel(CredentialState state) {
   switch (state) {
   case CredentialState::Member: return "Individual member pass";
   case CredentialState::Legacy: return "Existing access credential";
   case CredentialState::Development: return "Development credential";
   case CredentialState::Invalid: return "Invalid credential file";
-  default: return "Credentials missing";
+  default: return "Public access (no credential)";
   }
 }
 cadapi::Manager *apiManager;
@@ -422,6 +422,13 @@ bool session(const S &access, bool allowFallback) {
       r.h = nullptr;
       return session(cadFallbackAccess, false);
     }
+    if ((statusCode == 401 || statusCode == 403) && !access.empty() &&
+        url == cadapi::mfcSocket()) {
+      cadlog::event(cadlog::Level::Warning,"MFC","Existing access rejected; trying public Observer connection");
+      WinHttpCloseHandle(r.h);
+      r.h = nullptr;
+      return session({}, false);
+    }
     if (statusCode != 101)
       return wsFailure("WebSocket upgrade rejected",0,
           statusCode == 401 || statusCode == 403 ? "Authentication" :
@@ -435,7 +442,7 @@ bool session(const S &access, bool allowFallback) {
   if (!socket)
     return wsFailure("WinHttpWebSocketCompleteUpgrade", GetLastError());
   netLog("WebSocket upgraded | elapsed "+std::to_string(elapsed())+" ms");
-  netLog(access.empty() ? "Connected without credentials; authentication not confirmed" :
+  netLog(access.empty() ? "Upgrade accepted without a credential" :
                            "Upgrade accepted with credentials");
   cadlog::logger().state("ONLINE");
   retrying = false;
@@ -458,7 +465,7 @@ bool session(const S &access, bool allowFallback) {
     std::lock_guard lock(gate);
     who = nick;
   }
-  if (!who.empty())
+  if (!who.empty() && (!access.empty() || url != cadapi::mfcSocket()))
     sendOp("hello", {{"name", who}});
   std::thread sender([&]() {
     auto batchAt = GetTickCount64() + 30000;
@@ -569,10 +576,12 @@ bool session(const S &access, bool allowFallback) {
       }
       if (m["event"] == "session" && m.contains("payload")) {
         auto &data = m["payload"];
+        publicObserverSession = data.value("role", S{}) == "Observer";
         radioStatusSupported = data.value("radioStatus", false);
         iriSupported = data.value("iri", false);
         if (!sessionLogged) {
           netLog("MFC session received | protocolVersion=1 accepted");
+          if (publicObserverSession) netLog("Public Observer session active");
           sessionLogged = true;
         }
       }
@@ -602,6 +611,7 @@ bool session(const S &access, bool allowFallback) {
   } catch (...) {
     wsFailure("procesar respuesta",0,"Protocol");
   }
+  publicObserverSession = false;
   netLog("WebSocket disconnected");
   radioStatusSupported = false;
   iriSupported = false;
@@ -636,19 +646,6 @@ void network() {
     if (reloadCadAccess.exchange(false)) {
       loadCadCredentials();
       delay = 1;
-    }
-    if (!development && url == cadapi::mfcSocket() && cadAccess.empty()) {
-      std::lock_guard lock(reconnectLock);
-      if (!reloadCadAccess) connectOn = false;
-      retrying = false;
-      {
-        std::lock_guard metrics(wsMetricsLock);
-        wsMetrics.last.status = wsMetrics.last.error = 0;
-        wsMetrics.last.detail = "No usable credentials";
-        wsFailureCategory = "Authentication";
-      }
-      cadlog::event(cadlog::Level::Warning,"MFC","Authorization required; no usable credentials");
-      continue;
     }
     try {
       cadlog::logger().state("CONNECTING",true);
@@ -694,6 +691,7 @@ void loadCadCredentials() {
   const S oldUrl = cfg("Connection", "ServerURL");
   cadAccess = development ? cfg("Development", "AccessToken")
                           : cfg("Connection", "AccessToken");
+  if (!development && !sharedAccessFormat(cadAccess)) cadAccess.clear();
   if (!development && !oldUrl.empty() && oldUrl != cadapi::mfcSocket() &&
       oldUrl != cadapi::mfcSocket().substr(0, cadapi::mfcSocket().size() - 1))
     cadAccess.clear();

@@ -89,7 +89,6 @@ if ($PackageOnly) {
 if (!$NotesFile -or !$ReviewedSha256 -or $hash -ne $ReviewedSha256) {
   throw 'Provide the release notes and SHA-256 reviewed for public redistribution.'
 }
-if (!$CredentialFile) { throw 'Provide an authorized private CredentialFile for the production release gate.' }
 & "$PSScriptRoot/test-cad-release-auth.ps1" -Archive $package -CredentialFile $CredentialFile -SevenZip $SevenZip
 $notes = (Resolve-Path -LiteralPath $NotesFile).Path
 $repo = 'zadrek8-droid/LSFD-CAD-Releases'

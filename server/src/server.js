@@ -21,6 +21,14 @@ try {
   return;
 }
 const { port, mode, bindings } = network;
+const publicSnapshot = {
+  calls: {}, units: {}, people: {}, groups: {}, statuses: {},
+  types: {}, cards: {}, templates: {}, locations: {streets: [], areas: []},
+};
+const publicEvents = new Set(["session","snapshot","clock","ack","error",
+  "apparatus.snapshot","apparatus.state","apparatus.reset","apparatus.error"]);
+const maxObservers = 128;
+let observers = 0, upgradeTokens = 32, lastUpgrade = performance.now();
 const sarp = createSarp(env);
 const iri = createIri(env);
 const iriEnabledForStatus = Boolean(env.IRI_URL);
@@ -117,7 +125,7 @@ function health(req, res) {
   res.setHeader("Content-Type", "application/json");
   if (mode === "production") {
     res.setHeader("Cache-Control", "no-store");
-    return res.end(JSON.stringify({ok:true,protocolVersion:1,version}));
+    return res.end(JSON.stringify({ok:true,protocolVersion:1,version,publicObserver:true}));
   }
   res.end(
     JSON.stringify({
@@ -142,12 +150,12 @@ function audit(c, operation, entity = "", changes = []) {
   ).run(Date.now(), c.sid, c.name, operation, entity, JSON.stringify(changes));
 }
 function send(c, event, payload = {}, requestId = "") {
-  if (c.readyState !== 1) return;
+  if (c.readyState !== 1 || (c.publicObserver && !publicEvents.has(event))) return;
   let msg = JSON.stringify({
     protocolVersion: 1,
     event,
     payload,
-    revision: rev,
+    revision: c.publicObserver ? 0 : rev,
     timestamp: Date.now(),
     requestId,
   });
@@ -192,9 +200,10 @@ wss.on("wsClientError",(err,socket,req)=>{
     (method?"Allow: GET\r\n":"")+"Content-Length: 0\r\n\r\n");
   else socket.destroy();
 });
-wss.on("connection", (c,req) => {
+wss.on("connection", (c,req,publicObserver) => {
   c.addressInfo=endpoint(req.socket);
-  c.cadAuthenticated = !!network.authorize;
+  c.publicObserver = publicObserver;
+  c.cadAuthenticated = !!network.authorize && !publicObserver;
   const started=c.started=Date.now();
   c.sid = crypto.randomUUID();
   c.name = "Observer";
@@ -204,24 +213,26 @@ wss.on("connection", (c,req) => {
   let user = crypto.randomUUID(),
     seen = new Set(),
     count = 0, syncTokens = 64, syncTime = performance.now();
-  db.prepare("INSERT INTO users(id,name) VALUES(?,?)").run(user, c.name);
-  db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(c.sid, user, Date.now());
-  const mdtUnit = () => network.mdtUnit?.(req.headers.authorization) || "";
+  if (!publicObserver) {
+    db.prepare("INSERT INTO users(id,name) VALUES(?,?)").run(user, c.name);
+    db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(c.sid, user, Date.now());
+  }
+  const mdtUnit = () => c.cadAuthenticated && network.mdtUnit?.(req.headers.authorization) || "";
   const role = () =>
     send(c, "session", {
       apparatusVersion: c.cadAuthenticated ? 1 : 0,
-      apparatusSyncVersion: c.cadAuthenticated ? 1 : 0,
-      instance, sessionId:c.sid.slice(0,8),
-      role: c.admin ? "Dispatcher" : "Normal",
+      apparatusSyncVersion: c.cadAuthenticated || publicObserver ? 1 : 0,
+      ...(publicObserver ? {instance:"public"} : {instance, sessionId:c.sid.slice(0,8)}),
+      role: publicObserver ? "Observer" : c.admin ? "Dispatcher" : "Normal",
       version,
-      sarpDiagnostics: true,
+      sarpDiagnostics: !publicObserver,
       clientTelemetry: c.cadAuthenticated,
       radioStatus: c.cadAuthenticated,
       iri: c.cadAuthenticated,
       mdtUnit: mdtUnit(),
       name: c.name,
     });
-  const snapshot = () => send(c, "snapshot", state);
+  const snapshot = () => send(c, "snapshot", publicObserver ? publicSnapshot : state);
   role();
   snapshot();
   c.on("pong", () => (c.live = true));
@@ -229,12 +240,26 @@ wss.on("connection", (c,req) => {
   c.on("close", code => {
     refresh(wss,()=>rev);
     log("DESCONECTADO",{...client(c),codigo:code,segundos:Math.floor((Date.now()-started)/1000),clientes:wss.clients.size});
+    if (publicObserver) --observers;
     if (c.admin) audit(c, "logout");
   });
   c.once("close",()=>{ apparatus.disconnect(c); apparatusSync.disconnect(c); });
   c.on("message", (raw, binary) => {
     let rid = "",stage="protocolo";
     try {
+      if (publicObserver) {
+        const now = performance.now();
+        syncTokens = Math.min(64,syncTokens+(now-syncTime)*.032);
+        syncTime = now;
+        if (syncTokens < 1 || raw.length > 1024 || binary) return c.close(1008);
+        --syncTokens;
+        const {payload, event, requestId} = schema.parse(JSON.parse(raw));
+        rid = requestId;
+        if (event === "resync") return snapshot();
+        if (event === "apparatus.sync") return apparatusSync.handle(c,payload,rid);
+        if (event === "hello") return send(c,"ack",{},rid);
+        return send(c,"error",{message:"Observer access is read only"},rid);
+      }
       check(!binary, "Invalid frame");
       count = Math.min(count+1,181);
       const parsed = JSON.parse(raw);
@@ -426,6 +451,7 @@ wss.on("connection", (c,req) => {
       }
       send(c, "ack", {}, rid);
     } catch (e) {
+      if (publicObserver) return c.close(1008);
       const reason=e instanceof SyntaxError||e instanceof z.ZodError?"Formato invalido":e.code?"Almacenamiento":stage==="login"?(e.message.startsWith("Too many")?"Limite de intentos":"Autenticacion rechazada"):e.message.startsWith("Revision conflict")?"Conflicto de revision":e.message==="Dispatcher required"?"Sin permisos":"Solicitud rechazada";
       log("RECHAZADO",{...client(c),etapa:stage,motivo:reason});
       send(
@@ -494,7 +520,8 @@ for (const { address, allows } of bindings) {
     socket.on("close",failed=>log("TCP_CERRADO",{...addr,ms:Date.now()-start,error:!!failed}));
   });
   server.on("upgrade", (req, socket, head) => {
-    if (stopping || (network.authorize && !network.authorize(req.headers.authorization))) {
+    const publicObserver = !!network.authorize && req.headers.authorization === undefined;
+    if (stopping || (network.authorize && !publicObserver && !network.authorize(req.headers.authorization))) {
       log("WS_RECHAZADO", {http:401});
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;
@@ -505,12 +532,23 @@ for (const { address, allows } of bindings) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
+    if (publicObserver) {
+      const now = performance.now();
+      upgradeTokens = Math.min(32,upgradeTokens+(now-lastUpgrade)*.016);
+      lastUpgrade = now;
+      if (observers >= maxObservers || upgradeTokens < 1) {
+        socket.end("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      --upgradeTokens;
+    }
     let connected=false;
     const addr=endpoint(socket);
     socket.once("close",()=>{if(!connected)log("WS_NO_COMPLETADO",addr);});
     wss.handleUpgrade(req, socket, head, (ws) => {
       connected=true;
-      wss.emit("connection",ws,req);
+      if (publicObserver) ++observers;
+      wss.emit("connection",ws,req,publicObserver);
     });
   });
   server.on("error", (e) => {

@@ -24,6 +24,8 @@ function client(url, headers, t) {
   const ws = new WebSocket(url, {headers, handshakeTimeout: 3000});
   t.after(() => ws.terminate());
   const messages = [];
+  let http = 0;
+  ws.on("upgrade", response => { http = response.statusCode; });
   let revision = 0;
   let sequence = 0;
   let error;
@@ -52,7 +54,7 @@ function client(url, headers, t) {
   function send(event, payload, response = "ack") {
     return next(response,fire(event,payload));
   }
-  return {next, send, fire, close: () => ws.terminate()};
+  return {next, send, fire, http: () => http, has: event => messages.some(m => m.event === event), close: () => ws.terminate()};
 }
 
 test("production auth, one Dispatcher, two observers, resync and persistence", {timeout: 20000}, async t => {
@@ -117,9 +119,9 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   const health = await healthResponse.json();
   assert.equal(health.protocolVersion, 1);
   assert.equal(health.version, require("../package.json").version);
-  for (const headers of [{}, ...["invalid", expiredPass, revoked, altered].map(
+  for (const headers of ["invalid", expiredPass, revoked, altered].map(
     pass => ({Authorization: "Bearer " + pass})
-  )]) {
+  )) {
     const ws = new WebSocket(url, {headers});
     const [error] = await once(ws, "error");
     assert.match(error.message, /401/);
@@ -140,6 +142,21 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   const newMemberSession = (await second.next("session")).payload;
   assert.equal(newMemberSession.role, "Normal");
   assert.equal(newMemberSession.mdtUnit, "");
+  const observer = client(url, {}, t);
+  const publicSession = await observer.next("session");
+  assert.equal(observer.http(),101);
+  assert.equal(publicSession.payload.role,"Observer");
+  assert.equal(publicSession.payload.apparatusSyncVersion,1);
+  assert.equal(publicSession.payload.sarpDiagnostics,false);
+  assert.equal(publicSession.payload.clientTelemetry,false);
+  assert.equal(publicSession.revision,0);
+  const observerSnapshot = (await observer.next("snapshot")).payload;
+  for (const key of ["calls","units","people","groups","templates","types","cards"])
+    assert.deepEqual(observerSnapshot[key],{});
+  for (const [op,payload] of [["login",{pin}],["sarpStatus",{}],["audit",{}],
+     ["status",{}],["mdtAck",{}],["iriRadio",{}],["radioStatus",{}],["apparatus",{}]]) {
+    assert.equal((await observer.send(op,payload,"error")).payload.message,"Observer access is read only");
+  }
   const sync = (peer,op,event,data={}) =>
     peer.send("apparatus.sync",{v:1,profile:"tiller-544-v131",vehicle:87,op,...data},"apparatus."+event);
   const scope = "fixture.example:7777";
@@ -148,8 +165,15 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   const join = peer => sync(peer,"join","snapshot",{scope});
   await join(dispatcher);
   await join(first);
+  await join(observer);
+  assert.equal((await watch(observer,"error")).payload.code,"unverified");
   const initial = (await watch(dispatcher)).payload;
   const epoch = initial.epoch;
+  assert.equal((await watch(observer,"error")).payload.code,"unverified");
+  await watch(dispatcher);
+  assert.equal((await watch(observer)).payload.epoch,epoch);
+  for (const op of ["acquire","reset","update","release","renew"])
+    assert.equal((await sync(observer,op,"error",{epoch})).payload.code,"observer");
   assert.equal((await watch(first,"error")).payload.code,"unverified");
   await watch(dispatcher);
   assert.equal((await watch(first)).payload.epoch,epoch);
@@ -172,6 +196,11 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   let observed;
   do { observed = (await first.next("apparatus.state")).payload; } while (observed.state.rotation !== 7);
   assert.equal(observed.state.supports,1);
+  let observedPublic;
+  do { observedPublic = (await observer.next("apparatus.state")).payload; }
+  while (observedPublic.state.rotation !== 7);
+  assert.equal(observedPublic.state.supports,1);
+  assert.equal(observedPublic.lease,undefined);
   assert.equal(observed.state.returning,2);
   assert.equal((await watch(first,"snapshot",{vehicle:88})).payload.state.supports,0);
 
@@ -256,6 +285,9 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   assert.equal((await dispatcher.next("sarpStatus")).payload.configuration, "disabled");
   await dispatcher.send("create", payload);
   const deltas = await Promise.all(members.map(peer => peer.next("delta")));
+  observer.fire("resync",{});
+  assert.deepEqual((await observer.next("snapshot")).payload,observerSnapshot);
+  assert.equal(observer.has("delta"),false);
   assert.deepEqual(deltas[0].payload, deltas[1].payload);
   assert.deepEqual(deltas[1].payload, deltas[2].payload);
   const [change] = deltas[0].payload.changes.filter(entry => entry[0] === "calls");

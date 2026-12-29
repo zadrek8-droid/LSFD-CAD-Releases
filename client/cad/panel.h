@@ -1016,18 +1016,11 @@ void apiDiagnostics() {
        retrying ? "Reconnecting" : "Disconnected");
   const auto credentials = credentialState.load();
   const auto http = websocket.last.status;
-  const S authentication = online ? "Access accepted" :
-      credentials == CredentialState::Missing ? "Authorization required: credentials missing" :
-      credentials == CredentialState::Invalid ? "Authorization required: invalid credential file" :
-      http == 401 ? "Credentials rejected, expired or revoked" :
-      http == 403 ? "Access forbidden by MFC" : "Access pending verification";
-  text("Authentication   "+authentication);
+  const S authentication = online ? (publicObserverSession ? "Public Observer" : "Connected") :
+      http == 401 || http == 403 ? "MFC refused the connection" :
+      "Public Observer access available";
+  text("Access   "+authentication);
   text(S("Credentials   ")+credentialLabel(credentials),muted);
-  if (!development && !online && (credentials == CredentialState::Missing ||
-      credentials == CredentialState::Invalid || http == 401 || http == 403)) {
-    I::TextWrapped("Ask an LSFD administrator for an individual member-pass.txt. "
-                   "Save it under %%LOCALAPPDATA%%\\LSFD CAD, then select Connect.");
-  }
   const auto log = cadlog::logger().snapshot();
   const S version = CAD_VERSION_LABEL " (" CAD_BUILD_COMMIT ")";
   const S file = log.file.empty() ? "Unavailable" : cadlog::utf8(log.file.wstring());
@@ -1121,7 +1114,7 @@ void settings() {
   }
   if (!online && btn("Connect"))
     connectCad();
-  if (!admin()) {
+  if (!admin() && !publicObserverSession) {
     input("Character name", manual);
     if (btn("Use name")) {
       {
@@ -1276,9 +1269,9 @@ void panel() {
           I::NewLine();
         if (btn("Dispatcher Logout"))
           sendOp("logout");
-      } else if (btn("Dispatcher Access", blue))
+      } else if (!publicObserverSession && btn("Dispatcher Access", blue))
         auth = !auth;
-      if (auth) {
+      if (auth && !publicObserverSession) {
         input("Dispatcher PIN", pin,
               ImGuiInputTextFlags_Password | ImGuiInputTextFlags_CharsDecimal);
         if (btn("Verify", blue)) {
