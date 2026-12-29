@@ -1,0 +1,164 @@
+const { randomUUID } = require("node:crypto");
+
+const profile = "tiller-544-v131";
+const zero = () => ({ extension: 0, rotation: 0, elevation: 0, supports: 0,
+  retracting: false, stop: false, speed: 1, returning: 0, motion: false });
+const numeric = (x, lo, hi) => typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi;
+const valid = s => s && Object.keys(s).length === 9 &&
+  numeric(s.extension,0,1) && numeric(s.rotation,-85,70) && numeric(s.elevation,0,68) &&
+  numeric(s.supports,0,1) && Number.isInteger(s.speed) && numeric(s.speed,0,2) &&
+  Number.isInteger(s.returning) && numeric(s.returning,0,7) &&
+  [s.retracting,s.stop,s.motion].every(x => typeof x === "boolean");
+const near = (a,b) => Math.hypot(...a.map((x,i) => x-b[i])) <= 10;
+const witnessMs = 2600;
+const leaseMs = 2400;
+const panelStopped = s => ({ ...s, motion:false, returning:0 });
+const sameAerial = (a,b) => a.extension === b.extension &&
+  a.rotation === b.rotation && a.elevation === b.elevation;
+
+function service(send, clock = () => performance.now()) {
+  const rooms = new Map(), clients = new Map();
+  const emit = (c,event,p,rid) => send(c,"apparatus."+event,{...p,profile},rid);
+  const body = entry => ({ vehicle:entry.id, epoch:entry.epoch, rev:entry.rev,
+    busy:!!entry.owner, state:entry.state });
+  const broadcast = (e,event="state") => {
+    for (const c of e.watchers.keys()) emit(c,event,body(e));
+  };
+  function release(e) {
+    if (!e.owner) return;
+    e.owner = null;
+    e.state = panelStopped(e.state);
+    ++e.rev;
+    broadcast(e);
+  }
+  function unwatch(c,client,id) {
+    const e = client.entries.get(id);
+    if (!e) return;
+    e.watchers.delete(c);
+    client.entries.delete(id);
+    if (e.owner?.c === c) release(e);
+    if (!e.watchers.size) client.room.delete(id);
+  }
+  function disconnect(c) {
+    const client = clients.get(c);
+    if (!client) return;
+    for (const id of client.entries.keys()) unwatch(c,client,id);
+    clients.delete(c);
+    if (!client.room.size && ![...clients.values()].some(other => other.room === client.room))
+      rooms.delete(client.scope);
+  }
+  function expire(e, now) {
+    for (const [watcher,witness] of e.watchers)
+      if (now-witness.at > witnessMs) unwatch(watcher,clients.get(watcher),e.id);
+    if (e.owner && now >= e.owner.until) release(e);
+  }
+  function handle(c,p,rid) {
+    const fail = code => emit(c,"error",{vehicle:p.vehicle,code},rid);
+    if (!c.cadAuthenticated || p.v !== 1) return fail("unsupported");
+    const now = clock();
+    if (p.op === "leave") { disconnect(c); return; }
+    if (p.op === "join") {
+      if (typeof p.scope !== "string" || !/^[a-z0-9][a-z0-9.:-]{2,126}:\d{1,5}$/.test(p.scope))
+        return fail("scope");
+      disconnect(c);
+      if (!rooms.has(p.scope)) rooms.set(p.scope,new Map());
+      clients.set(c,{scope:p.scope,room:rooms.get(p.scope),entries:new Map(),pending:new Map()});
+      emit(c,"snapshot",{scope:p.scope},rid);
+      return;
+    }
+    const client = clients.get(c), id = p.vehicle;
+    if (!client || !Number.isInteger(id) || !numeric(id,0,1999) || p.profile !== profile)
+      return fail("identity");
+    let e = client.room.get(id);
+    if (e) expire(e,now);
+    e = client.room.get(id);
+    if (p.op === "watch") {
+      if (!Array.isArray(p.position) || p.position.length !== 3 || !p.position.every(x=>numeric(x,-20000,20000)))
+        return fail("position");
+      if (!e) {
+        if (client.room.size >= 256 || client.entries.size >= 64) return fail("capacity");
+        e = {id,epoch:randomUUID(),rev:0,state:zero(),watchers:new Map(),owner:null,heartbeat:0};
+        client.room.set(id,e);
+      } else if (!e.watchers.has(c)) {
+        if (client.entries.size >= 64) return fail("capacity");
+        let pending = client.pending.get(id);
+        if (!pending || pending.epoch !== e.epoch) {
+          if (client.pending.size >= 64) client.pending.clear();
+          pending = {epoch:e.epoch,after:e.heartbeat};
+          client.pending.set(id,pending);
+        }
+        if (![...e.watchers.values()].some(w=>w.heartbeat > pending.after && near(w.position,p.position)))
+          return fail("unverified");
+        client.pending.delete(id);
+      }
+      const first = !e.watchers.has(c);
+      e.watchers.set(c,{position:p.position,at:now,heartbeat:++e.heartbeat});
+      client.entries.set(id,e);
+      if (first || p.epoch !== e.epoch) emit(c,"snapshot",body(e),rid);
+      return;
+    }
+    if (p.op === "unwatch" && !e?.watchers.has(c)) {
+      client.pending.delete(id);
+      return;
+    }
+    if (!e || !e.watchers.has(c) || e.epoch !== p.epoch) return fail("instance");
+    if (p.op === "unwatch") { unwatch(c,client,id); return; }
+    if (p.op === "reset") {
+      e.owner = null;
+      e.epoch = randomUUID();
+      e.state = zero();
+      e.rev = 0;
+      broadcast(e,"reset");
+      for (const watcher of e.watchers.keys()) clients.get(watcher).entries.delete(id);
+      client.room.delete(id);
+      return;
+    }
+    if (p.op === "acquire") {
+      if (e.owner && e.owner.c !== c) return fail("busy");
+      if (!e.owner) {
+        e.owner = {c,token:randomUUID(),seq:0,until:now+leaseMs,at:now,tokens:5};
+        ++e.rev;
+        broadcast(e);
+      }
+      emit(c,"acquired",{...body(e),lease:e.owner.token},rid);
+      return;
+    }
+    const owner = e.owner;
+    if (owner?.c !== c || owner.token !== p.lease) return fail("lease");
+    if (p.op === "release") { release(e); return; }
+    if (p.op === "renew") {
+      owner.until = now+leaseMs;
+      emit(c,"renewed",{vehicle:e.id,epoch:e.epoch},rid);
+      return;
+    }
+    if (p.op !== "update") return fail("operation");
+    if (!Number.isSafeInteger(p.seq) || p.seq <= owner.seq) return fail("sequence");
+    if (!valid(p.state) || typeof p.stationary !== "boolean") return fail("range");
+    const s = p.state, old = e.state;
+    const aerialMoved = !sameAerial(s,old);
+    if ((s.supports !== 1 && (!sameAerial(s,zero()) || s.returning)) ||
+        (s.stop && s.returning) ||
+        (aerialMoved && (old.supports !== 1 || (old.stop && s.stop))) ||
+        (s.supports > old.supports && !p.stationary) ||
+        (s.supports !== old.supports && s.retracting !== (s.supports < old.supports)) ||
+        (s.supports !== old.supports && aerialMoved))
+      return fail("interlock");
+    const tokens = Math.min(5,owner.tokens+Math.max(0,now-owner.at)*.020);
+    if (tokens < 1) return fail("rate");
+    owner.at = now;
+    owner.tokens = tokens-1;
+    owner.seq = p.seq;
+    owner.until = now+leaseMs;
+    e.state = s;
+    ++e.rev;
+    broadcast(e);
+    emit(c,"updated",{vehicle:id,epoch:e.epoch,rev:e.rev},rid);
+  }
+  function tick() {
+    const now = clock();
+    for (const room of rooms.values())
+      for (const e of room.values()) expire(e,now);
+  }
+  return {handle,disconnect,tick};
+}
+module.exports = {service};

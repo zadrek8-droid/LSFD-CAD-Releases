@@ -20,7 +20,7 @@ struct Vehicle {
   BYTE *root = nullptr, *clump = nullptr;
   Frames frames;
   Matrix world{}, platform{};
-  bool seen = false;
+  bool seen = false, syncNearby = false;
   short model = 0;
   BYTE generation = 0;
   Profile profile;
@@ -162,7 +162,8 @@ inline void scanNearby(Vec pedestrian) {
       continue;
     const auto delta = world->position - pedestrian;
     const bool nearby = dot(delta,delta) <= 19.f*19.f;
-    if (!nearby && cached == vehicles.end())
+    const bool observed = at<short>(car,0x22) == outrigger544::firela && dot(delta,delta) <= 160.f*160.f;
+    if (!nearby && !observed && cached == vehicles.end())
       continue;
     auto clump = at<BYTE *>(car,0x18);
     if (!clump)
@@ -173,7 +174,7 @@ inline void scanNearby(Vec pedestrian) {
     auto root = at<BYTE *>(clump,4);
     if (!root)
       continue;
-    if (!nearby && (cached->second.generation != slot || cached->second.clump != clump ||
+    if (!nearby && !observed && (cached->second.generation != slot || cached->second.clump != clump ||
                     cached->second.root != root))
       continue;
     auto &vehicle = vehicles[car];
@@ -198,6 +199,7 @@ inline void scanNearby(Vec pedestrian) {
           vehicle.rest[axis] = at<Matrix>(vehicle.frames.aerial[axis],16);
     }
     vehicle.seen = true;
+    vehicle.syncNearby = observed;
     vehicle.model = at<short>(car,0x22);
     vehicle.world = vehicle.platform = *world;
     const auto speed = at<Vec>(car,0x44);

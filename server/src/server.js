@@ -166,9 +166,11 @@ const recentRadio = new Map();
 const radioDedupMs = 30000;
 // Only trusted server lifecycle code may register a verified instance.
 const apparatus = require("./apparatus").service(send);
+const apparatusSync = require("./apparatus-sync").service(send);
 let nextPhysics = performance.now()+50;
 setInterval(()=>{
   const now=performance.now();
+  apparatusSync.tick();
   nextPhysics=Math.max(nextPhysics,now-200);
   while(nextPhysics<=now){ apparatus.tick(now); nextPhysics+=50; }
 },50).unref();
@@ -201,13 +203,14 @@ wss.on("connection", (c,req) => {
   log("WS_CONECTADO",{...client(c),clientes:wss.clients.size,revision:rev});
   let user = crypto.randomUUID(),
     seen = new Set(),
-    count = 0;
+    count = 0, syncTokens = 64, syncTime = performance.now();
   db.prepare("INSERT INTO users(id,name) VALUES(?,?)").run(user, c.name);
   db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(c.sid, user, Date.now());
   const mdtUnit = () => network.mdtUnit?.(req.headers.authorization) || "";
   const role = () =>
     send(c, "session", {
       apparatusVersion: c.cadAuthenticated ? 1 : 0,
+      apparatusSyncVersion: c.cadAuthenticated ? 1 : 0,
       instance, sessionId:c.sid.slice(0,8),
       role: c.admin ? "Dispatcher" : "Normal",
       version,
@@ -228,12 +231,22 @@ wss.on("connection", (c,req) => {
     log("DESCONECTADO",{...client(c),codigo:code,segundos:Math.floor((Date.now()-started)/1000),clientes:wss.clients.size});
     if (c.admin) audit(c, "logout");
   });
-  c.once("close",()=>apparatus.disconnect(c));
+  c.once("close",()=>{ apparatus.disconnect(c); apparatusSync.disconnect(c); });
   c.on("message", (raw, binary) => {
     let rid = "",stage="protocolo";
     try {
-      check(!binary && ++count <= 180, "Invalid frame or rate exceeded");
-      let m = schema.parse(JSON.parse(raw)),
+      check(!binary, "Invalid frame");
+      count = Math.min(count+1,181);
+      const parsed = JSON.parse(raw);
+      if (parsed?.event === "apparatus.sync" && c.cadAuthenticated && raw.length<=1024) {
+        --count;
+        const now = performance.now();
+        syncTokens = Math.min(64,syncTokens+(now-syncTime)*.064);
+        syncTime = now;
+        check(syncTokens >= 1, "Apparatus sync rate exceeded");
+        --syncTokens;
+      } else check(count <= 180, "Invalid frame or rate exceeded");
+      let m = schema.parse(parsed),
         { payload: p, event: op } = m;
       rid = m.requestId;
       stage=["hello","login","logout","resync"].includes(op)?op:"operacion";
@@ -241,6 +254,11 @@ wss.on("connection", (c,req) => {
       seen.add(rid);
       if (seen.size > 2048) seen.delete(seen.values().next().value);
       if (op === "resync") {log("RESINCRONIZACION",client(c));snapshot();}
+      else if (op === "apparatus.sync") {
+        check(c.cadAuthenticated && raw.length<=1024, "Authenticated apparatus sync required");
+        apparatusSync.handle(c,p,rid);
+        return;
+      }
       else if (op === "apparatus") {
         check(c.cadAuthenticated && raw.length<=1024, "Authenticated apparatus request required");
         apparatus.handle(c,mdtUnit(),p,rid);

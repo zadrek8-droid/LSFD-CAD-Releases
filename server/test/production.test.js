@@ -44,12 +44,15 @@ function client(url, headers, t) {
     } while (Date.now() < until);
     assert.fail("Missing event " + event);
   }
-  function send(event, payload, response = "ack") {
+  function fire(event, payload) {
     const requestId = String(++sequence);
     ws.send(JSON.stringify({event, payload, revision, requestId, protocolVersion: 1}));
-    return next(response, requestId);
+    return requestId;
   }
-  return {next, send, close: () => ws.terminate()};
+  function send(event, payload, response = "ack") {
+    return next(response,fire(event,payload));
+  }
+  return {next, send, fire, close: () => ws.terminate()};
 }
 
 test("production auth, one Dispatcher, two observers, resync and persistence", {timeout: 20000}, async t => {
@@ -132,6 +135,84 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   const memberSession = (await first.next("session")).payload;
   assert.equal(memberSession.role, "Normal");
   assert.equal(memberSession.mdtUnit, "E11");
+  assert.equal(memberSession.apparatusSyncVersion,1);
+  const sync = (peer,op,event,data={}) =>
+    peer.send("apparatus.sync",{v:1,profile:"tiller-544-v131",vehicle:87,op,...data},"apparatus."+event);
+  const scope = "fixture.example:7777";
+  const watch = (peer,event="snapshot",extra={}) =>
+    sync(peer,"watch",event,{position:[8,4,2],...extra});
+  const join = peer => sync(peer,"join","snapshot",{scope});
+  await join(dispatcher);
+  await join(first);
+  const initial = (await watch(dispatcher)).payload;
+  const epoch = initial.epoch;
+  assert.equal((await watch(first,"error")).payload.code,"unverified");
+  await watch(dispatcher);
+  assert.equal((await watch(first)).payload.epoch,epoch);
+  const other = (await watch(first,"snapshot",{vehicle:88})).payload;
+  assert.notEqual(other.epoch,epoch);
+  const owner = (await sync(dispatcher,"acquire","acquired",{epoch})).payload;
+  assert.equal((await sync(first,"acquire","error",{epoch})).payload.code,"busy");
+  const otherOwner = (await sync(first,"acquire","acquired",{vehicle:88,epoch:other.epoch})).payload;
+  assert.equal(otherOwner.state.supports,0);
+  const update = (peer,seq,state,result="updated",extra={}) =>
+    sync(peer,"update",result,{epoch,lease:owner.lease,seq,stationary:true,state,...extra});
+  const supports = {...initial.state,supports:1,motion:true};
+  assert.equal((await update(dispatcher,1,{...supports,rotation:5},"error")).payload.code,"interlock");
+  assert.equal((await update(dispatcher,1,supports,"error",{stationary:false})).payload.code,"interlock");
+  await update(dispatcher,1,supports);
+  const deployed = {...supports,rotation:7,returning:2};
+  await update(dispatcher,2,deployed);
+  assert.equal((await update(dispatcher,1,supports,"error")).payload.code,"sequence");
+  assert.equal((await update(dispatcher,3,{...deployed,elevation:80},"error")).payload.code,"range");
+  let observed;
+  do { observed = (await first.next("apparatus.state")).payload; } while (observed.state.rotation !== 7);
+  assert.equal(observed.state.supports,1);
+  assert.equal(observed.state.returning,2);
+  assert.equal((await watch(first,"snapshot",{vehicle:88})).payload.state.supports,0);
+
+  const late = client(url,memberHeaders,t);
+  await late.next("session");
+  await late.next("snapshot");
+  await join(late);
+  await watch(late,"error");
+  await watch(dispatcher);
+  assert.equal((await watch(late)).payload.state.rotation,7);
+  const transient = client(url,memberHeaders,t);
+  await transient.next("session");
+  await transient.next("snapshot");
+  await join(transient);
+  await watch(transient,"error");
+  await watch(first);
+  await watch(transient);
+  transient.close();
+
+  const temporary = (await sync(late,"acquire","acquired",{vehicle:89,epoch:
+    (await watch(late,"snapshot",{vehicle:89})).payload.epoch})).payload;
+  await watch(first,"error",{vehicle:89});
+  await watch(late,"snapshot",{vehicle:89});
+  await watch(first,"snapshot",{vehicle:89});
+  late.close();
+  let releasedLease;
+  do { releasedLease = (await first.next("apparatus.state")).payload; }
+  while (releasedLease.vehicle !== 89 || releasedLease.busy);
+  assert.equal(releasedLease.epoch,temporary.epoch);
+  assert.ok((await sync(first,"acquire","acquired",{vehicle:89,epoch:temporary.epoch})).payload.lease);
+
+  const reconnect = client(url,memberHeaders,t);
+  await reconnect.next("session");
+  await reconnect.next("snapshot");
+  await join(reconnect);
+  await watch(reconnect,"error");
+  await watch(first);
+  assert.equal((await watch(reconnect)).payload.state.rotation,7);
+  reconnect.close();
+  dispatcher.fire("apparatus.sync",{v:1,profile:"tiller-544-v131",vehicle:87,op:"reset",epoch});
+  const reset = (await first.next("apparatus.reset")).payload;
+  assert.equal(reset.state.supports,0);
+  assert.notEqual(reset.epoch,epoch);
+  assert.equal((await update(dispatcher,3,deployed,"error")).payload.code,"instance");
+  assert.equal((await watch(first)).payload.state.rotation,0);
   // Ordinary CAD credential, no MDT assignment or additional PIN.
   const packet = {v:1,vehicle:407,unit:"dl:407",kind:"pump"};
   const run = (connection,op,event,data={}) =>

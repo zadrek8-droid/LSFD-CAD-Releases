@@ -362,9 +362,22 @@ inline void tick() {
     duration =
         std::clamp(atoi(cfg("Apparatus", "HoldMs", "800").c_str()), 300, 4000);
   }
+  const bool connected = sampConnected();
+  if (tillerEnabled && connected) {
+    auto observer = reinterpret_cast<BYTE *(__cdecl *)(int)>(0x56E210)(0);
+    auto position = observer ? at<Matrix *>(observer,0x14) : nullptr;
+    if (position)
+      tiller::scanNearby(position->position);
+    else
+      for (auto &[car,vehicle] : tiller::vehicles) vehicle.seen = false;
+    tiller::sync::begin(now,position != nullptr);
+  } else {
+    tiller::sync::begin(now,false);
+  }
   // The local panel does not rely on the Engine lease or render hook.
-  if (tillerEnabled && !active && foreground() && sampConnected()) {
+  if (tillerEnabled && !active && foreground() && connected) {
     if (tiller::tick(player(),now,tillerDiagnostics,outriggerDebug)) {
+      tiller::sync::end(now);
       holding = nullptr;
       return;
     }
@@ -377,6 +390,7 @@ inline void tick() {
       tiller::vehicles.clear();
     tiller::ui.fade = 0;
   }
+  tiller::sync::end(now);
   if (!enabled || !supported || !online || !foreground() || !hookReady) {
     finish();
     holding = nullptr;
@@ -611,8 +625,10 @@ inline void receiveEvent(const S &op, const J &msg) {
 }
 } // namespace apparatusCad
 inline void apparatusReceive(const S &op, const J &message) {
-  if (!qa)
+  if (!qa) {
+    apparatusCad::tiller::sync::receive(op,message);
     apparatusCad::receiveEvent(op, message);
+  }
 }
 inline void apparatusSettings() {
   using namespace apparatusCad;

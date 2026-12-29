@@ -1,3 +1,9 @@
+## LSFD CAD V1.4
+
+- Sincronización del Tiller 544 por el WebSocket autenticado de MFC.
+- Concesión exclusiva para E y R, estado inicial para observadores e interpolación del movimiento.
+- La V1.3.1 se conserva como referencia estable. [Instalación y protocolo](docs/release-v1.4.md).
+
 ## LSFD CAD V1.3.1
 
 - Corrección del acceso con R y del cálculo de la zona lateral con la matriz de RenderWare.

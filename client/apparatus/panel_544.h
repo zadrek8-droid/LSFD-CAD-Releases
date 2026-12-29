@@ -1,5 +1,5 @@
 #pragma once
-// Included inside apparatusCad. The Tiller state is local to this panel.
+// Included inside apparatusCad.
 namespace tiller {
 inline constexpr int grid = 25, gridRadius = (grid-1)/2, gridCenter = (grid*grid)/2;
 enum Kind { latch, toggle, selector, joystick, detent, dial, momentary, page, fixed };
@@ -200,6 +200,7 @@ inline bool load() {
 }
 
 #include "interaction_544.h"
+#include "sync_544.h"
 
 // Retained positions are separate from commands armed by an active drag.
 struct Positions {
@@ -509,7 +510,18 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
       ui.returnPress = false;
     }
   }
+  const char *syncBlocked = nullptr;
   if (live && vehicle && vehicle->poweredAerial) {
+    syncBlocked = sync::control(*vehicle,true);
+    auto *link = sync::get(*vehicle);
+    if (syncBlocked || (link && link->controlsPending))
+      stopCommands();
+    if (link && link->latest.is_object() && (syncBlocked || link->controlsPending)) {
+      ui.target[0] = link->latest.value("stop",false) ? 1.f : 0.f;
+      ui.speedIndex = link->latest.value("speed",1);
+      ui.target[speed] = ui.speedIndex*.5f;
+      link->controlsPending = false;
+    }
     std::array<float,3> command{};
     int manualAxis = -1;
     if (ui.held >= firstStick && ui.held < firstStick+3 && ui.dragged) {
@@ -533,18 +545,19 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
         ui.interlockUntil = GetTickCount64() + 1600;
       ui.automatic.requested = {};
     }
-    if (!io.AppFocusLost && stabilized) {
+    if (!io.AppFocusLost && stabilized && !syncBlocked) {
       ui.interlockUntil = 0;
       ui.automatic.step(motion,command,manualAxis,io.DeltaTime,ui.speedIndex,ui.target[0] > .5f);
     }
-    if (motion.movement[0] || motion.movement[1] || motion.movement[2]) {
-      const auto transforms = aerial544::pose(vehicle->rest,motion);
-      for (unsigned i = 0; i < transforms.size(); ++i) {
-        auto &matrix = at<Matrix>(vehicle->frames.aerial[i],16);
-        matrix = transforms[i];
-        matrix.flags &= ~0x20000u; // rwMATRIXINTERNALIDENTITY
-      }
-      reinterpret_cast<void (__cdecl *)(void *)>(0x7F0910)(vehicle->frames.aerial[0]);
+    const bool moved = motion.movement[0] || motion.movement[1] || motion.movement[2];
+    if (moved)
+      applyAerial(*vehicle);
+    if (link && !syncBlocked) {
+      link->stop = ui.target[0] > .5f;
+      link->speed = ui.speedIndex;
+      link->moving = moved;
+      for (unsigned i = 0; i < ui.automatic.requested.size(); ++i)
+        if (ui.automatic.requested[i]) link->returning |= 1 << i;
     }
   }
   auto &list = *I::GetForegroundDrawList();
@@ -625,7 +638,9 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     list.AddText(panelMedium,12*fontScale,{a.x+12*fontScale,a.y+32*fontScale},
                  panelColor(205,217,226,ui.fade),controls[focus].help,nullptr,w-24*fontScale);
   }
-  if (live && GetTickCount64() < ui.interlockUntil)
+  if (syncBlocked)
+    drawPrompt(true,0,true,"CONTROL DEL TILLER",syncBlocked,'!');
+  else if (live && GetTickCount64() < ui.interlockUntil)
     drawPrompt(true,0,true,"AEROESCALA BLOQUEADA","Despliega los estabilizadores.",'!');
 }
 
@@ -732,17 +747,21 @@ inline bool tickOutriggers(const Vec *player, bool debug, const char *unavailabl
              (ladder.rotation != 0 || ladder.elevation != 0 || ladder.extension != 0))
       blocked = "Devuelve la aeroescala a reposo.";
   }
-  outriggerAvailable = !blocked;
-  const bool canMove = outriggerHold.update(down, blocked ? nullptr : selected->clump,
+  const char *authority = !blocked ? sync::control(*selected,down) : nullptr;
+  const bool offline = selected && syncProfile(*selected) && (!online || !sync::enabled || !sync::joined);
+  outriggerAvailable = !blocked && !offline;
+  const bool canMove = outriggerHold.update(down, blocked || offline ? nullptr : selected->clump,
                                            selected ? selected->generation : 0);
-  if (canMove && selected->outriggers.step(I::GetIO().DeltaTime)) {
-    const auto pose = outrigger544::pose(selected->outriggerRest,selected->outriggers);
-    const auto &frames = selected->frames;
-    for (unsigned i = 0; i < pose.size(); ++i)
-      at<Matrix>(frames.outriggers[i],16) = pose[i];
-    reinterpret_cast<void *(__cdecl *)(void *)>(0x7F0910)(frames.outriggerBase);
+  if (canMove && !authority && selected->outriggers.step(I::GetIO().DeltaTime)) {
+    applyOutriggers(*selected);
     outriggerHold.completed = !selected->outriggers.partial();
+    if (auto *link = sync::get(*selected)) {
+      link->moving = !outriggerHold.completed;
+      link->stationary = !selected->moving;
+    }
   }
+  if (!blocked)
+    blocked = authority;
   if (debug)
     outriggerDiagnostics(selected ? selected : nearest,selected ? std::sqrt(best) : distance,down,
                          !blocked && down && outriggerHold.waiting ? "Suelta R antes de continuar" : blocked);
@@ -763,8 +782,6 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug, bool outriggerDebug) {
   const auto matrix = ped ? at<Matrix *>(ped,0x14) : nullptr;
   const bool onFoot = matrix && at<float>(ped,0x540) > 0;
   const Vec player = onFoot ? matrix->position : Vec{};
-  if (onFoot)
-    scanNearby(player);
   const bool key = (GetAsyncKeyState('E') & 0x8000) != 0;
   if (!key)
     waitForKeyUp = false;
