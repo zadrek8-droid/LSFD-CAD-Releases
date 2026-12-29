@@ -83,6 +83,39 @@ static void checkAerialReturn() {
 
 static void checkOutriggers() {
   using namespace outrigger544;
+  int truck = 0, otherTruck = 0;
+  Hold hold;
+  assert(!hold.update(true,&truck,1));
+  assert(!hold.update(false,&truck,1));
+  assert(hold.update(true,&truck,1));
+  assert(!hold.update(true,nullptr,0));       // Chat, focus, or zone lost.
+  assert(!hold.update(true,&truck,1));
+  assert(!hold.update(false,&truck,1));
+  assert(hold.update(true,&truck,1));
+  assert(!hold.update(true,&otherTruck,1));  // A held key cannot select another truck.
+  assert(!hold.update(false,&truck,1));
+  assert(!hold.update(true,&truck,2));       // Recycled vehicle slot.
+  assert(!hold.update(false,&truck,2));
+  hold.completed = true;
+  assert(!hold.update(true,&truck,2));
+  assert(!hold.update(false,&truck,2));
+  assert(hold.update(true,&truck,2));
+
+  assert(!moving({.003f,0,.002f}));
+  assert(moving({.012f,0,0}));
+  assert(moving({0,0,-.02f}));
+
+  mdt::Matrix rotated{{0,1,0},0x20000u,{-1,0,0},0,{0,0,1},0,{2,3,4},0};
+  const std::array<mdt::Matrix,4> rest{rotated,rotated,rotated,rotated};
+  const auto transformed = pose(rest,{totalTravel});
+  assert(std::abs(transformed[0].position.y - (3-slideTravel)) < .0001f);
+  assert(std::abs(transformed[1].position.y - (3+slideTravel)) < .0001f);
+  assert(std::abs(transformed[2].position.z - (4-jackTravel)) < .0001f);
+  assert(std::abs(transformed[3].position.z - (4-jackTravel)) < .0001f);
+  assert(transformed[0].position.x == 2 && transformed[0].flags == 0);
+  const auto reset = pose(rest,{});
+  assert(reset[0].position.y == 3 && reset[2].position.z == 4);
+
   Motion coarse, fine, other;
   for (int i = 0; i < 30; ++i)
     coarse.step(1.f/30);

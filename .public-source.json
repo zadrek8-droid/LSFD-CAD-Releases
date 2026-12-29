@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "30c281bb26c891d7659a121a0f99dfc413e54982",
+  "sourceCommit": "0ad6cb237610a340b139da10a5262002abe2f1d1",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -115,6 +115,7 @@
     "docs/release-v1.1.3.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
+    "docs/release-v1.3.1.md",
     "docs/release-v1.3.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
@@ -136,6 +137,7 @@
     "scripts/vehicle/apparatus/mesh.py",
     "scripts/vehicle/apparatus/pack_407.py",
     "scripts/vehicle/apparatus/preview_aerial_544.py",
+    "scripts/vehicle/apparatus/preview_outriggers_544.py",
     "scripts/vehicle/apparatus/profiles.py",
     "scripts/vehicle/apparatus/project_labels_407.py",
     "scripts/vehicle/apparatus/pump.py",

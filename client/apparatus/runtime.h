@@ -328,13 +328,15 @@ inline void tick() {
     else
       ++it;
   }
-  static bool tillerEnabled = false, tillerDiagnostics = false;
+  static bool tillerEnabled = false, tillerDiagnostics = false, outriggerDebug = false;
   static bool loaded = false;
   if (!loaded) {
     loaded = true;
     tillerEnabled = flag("Apparatus", "Enabled");
     tillerDiagnostics = GetPrivateProfileIntA("Apparatus","TillerDiagnostics",0,
                                              (root+"config.ini").c_str()) == 1;
+    outriggerDebug = GetPrivateProfileIntA("Apparatus","OutriggerDiagnostics",0,
+                                          (root+"config.ini").c_str()) == 1;
     enabled = tillerEnabled && hookReady;
     auto key = cfg("Apparatus", "Key", "E");
     if (key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z')
@@ -362,13 +364,14 @@ inline void tick() {
   }
   // The local panel does not rely on the Engine lease or render hook.
   if (tillerEnabled && !active && foreground() && sampConnected()) {
-    if (tiller::tick(player(),now,tillerDiagnostics)) {
+    if (tiller::tick(player(),now,tillerDiagnostics,outriggerDebug)) {
       holding = nullptr;
       return;
     }
   } else {
     outriggerAvailable = false;
     outriggerHeld = false;
+    tiller::outriggerHold = {};
     tiller::close();
     if (!sampConnected())
       tiller::vehicles.clear();

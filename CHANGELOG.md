@@ -1,3 +1,9 @@
+## LSFD CAD V1.3.1
+
+- Corrección del acceso con R y del cálculo de la zona lateral con la matriz de RenderWare.
+- Los Firela anteriores conservan la aeroescala. El diagnóstico opcional distingue un DFF antiguo de un bloqueo operativo.
+- Verificación del rig en cinco poses. [Causa, instalación y diagnóstico](docs/release-v1.3.1.md).
+
 ## LSFD CAD V1.3
 
 - Estabilizadores locales del Tiller 544 con despliegue y retracción por R, pausa al soltar y progreso físico en el HUD.

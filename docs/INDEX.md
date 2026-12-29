@@ -22,6 +22,7 @@
 - [RELEASE_PROCESS](./RELEASE_PROCESS.md)
 - [REGRESSION_TESTS](./REGRESSION_TESTS.md)
 - [TROUBLESHOOTING](./TROUBLESHOOTING.md)
+- [Corrección de estabilizadores V1.3.1](./release-v1.3.1.md)
 - [Estabilizadores automáticos V1.3](./release-v1.3.md)
 - [Panel de aeroescala V1.1.2](./release-v1.1.2.md)
 - [Retorno autom?tico y minimizaci?n V1.2.1](./release-v1.2.1.md)

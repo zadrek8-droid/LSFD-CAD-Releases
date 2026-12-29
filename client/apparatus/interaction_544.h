@@ -39,11 +39,9 @@ inline BYTE *__cdecl findFrames(BYTE *frame, void *context) {
   auto &frames = *static_cast<Frames *>(context);
   const auto name = reinterpret_cast<char *(__cdecl *)(void *)>(0x72FB30)(frame);
   if (name) {
-    if (!strcmp(name,"outrigger_base")) frames.outriggerBase = frame;
-    if (!strcmp(name,"outrigger_slide_l")) frames.outriggers[0] = frame;
-    if (!strcmp(name,"outrigger_slide_r")) frames.outriggers[1] = frame;
-    if (!strcmp(name,"outrigger_jack_l")) frames.outriggers[2] = frame;
-    if (!strcmp(name,"outrigger_jack_r")) frames.outriggers[3] = frame;
+    if (!strcmp(name,outrigger544::baseName)) frames.outriggerBase = frame;
+    for (unsigned i = 0; i < outrigger544::frameNames.size(); ++i)
+      if (!strcmp(name,outrigger544::frameNames[i])) frames.outriggers[i] = frame;
     if (!strcmp(name,"cad_turn")) frames.turntable = frame;
     if (!strcmp(name,"cad_base")) frames.base = frame;
     if (!strcmp(name,"cad_console")) frames.console = frame;
@@ -203,7 +201,7 @@ inline void scanNearby(Vec pedestrian) {
     vehicle.model = at<short>(car,0x22);
     vehicle.world = vehicle.platform = *world;
     const auto speed = at<Vec>(car,0x44);
-    vehicle.moving = !(dot(speed,speed) <= .000001f);
+    vehicle.moving = outrigger544::moving(speed);
     if (!nearby)
       vehicle.reason = "Vehiculo fuera de alcance";
     else if (!vehicle.profile.name)

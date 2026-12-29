@@ -522,7 +522,10 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     if (io.AppFocusLost)
       stopCommands();
     motion.movement = {};
-    const bool stabilized = vehicle->poweredOutriggers && vehicle->outriggers.deployed();
+    const bool hasRig = vehicle->frames.outriggerBase ||
+        std::any_of(vehicle->frames.outriggers.begin(), vehicle->frames.outriggers.end(),
+                    [](const BYTE *frame) { return frame != nullptr; });
+    const bool stabilized = !hasRig || (vehicle->poweredOutriggers && vehicle->outriggers.deployed());
     if (!stabilized) {
       if (manualAxis >= 0 ||
           std::any_of(ui.automatic.requested.begin(),ui.automatic.requested.end(),
@@ -626,76 +629,137 @@ inline void draw(bool live, Vehicle *vehicle = nullptr) {
     drawPrompt(true,0,true,"AEROESCALA BLOQUEADA","Despliega los estabilizadores.",'!');
 }
 
-inline bool tickOutriggers(Vec player) {
-  auto *selected = static_cast<Vehicle *>(nullptr);
-  float best = 100.f;
-  for (auto &[car, vehicle] : vehicles) {
-    if (vehicle.model != 544 || !vehicle.poweredOutriggers)
-      continue;
-    Matrix base = vehicle.world;
-    if (!platformWorld(vehicle.frames.outriggerBase, vehicle.root, base))
-      continue;
-    for (unsigned side = 0; side < 2; ++side) {
-      const Vec delta = localOffset(base, player) - vehicle.outriggerRest[side].position;
-      const float outward = (side ? delta.x : -delta.x);
-      const float distance = dot(delta, delta);
-      if (outward >= .12f && outward <= 1.65f && std::abs(delta.y) <= .68f &&
-          std::abs(delta.z) <= 1.25f && distance < best) {
-        selected = &vehicle;
-        best = distance;
+inline outrigger544::Hold outriggerHold;
+
+inline void outriggerDiagnostics(const Vehicle *vehicle, float distance, bool down,
+                                 const char *blocked) {
+  I::SetNextWindowPos({14,250},ImGuiCond_Always);
+  constexpr auto flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
+  if (I::Begin("LSFD CAD / Estabilizadores 544",nullptr,flags)) {
+    I::Text("Vehiculo: %d  |  R fisica: %s  |  R capturada: %s",
+            vehicle ? vehicle->model : 0, down ? "si" : "no", outriggerHeld ? "si" : "no");
+    I::TextUnformatted(blocked ? blocked : "Operacion disponible");
+    if (vehicle) {
+      if (distance >= 0)
+        I::Text("Distancia: %.2f m",distance);
+      I::Text("%s: %s",outrigger544::baseName,vehicle->frames.outriggerBase ? "presente" : "ausente");
+      const auto &rig = vehicle->outriggers;
+      for (unsigned i = 0; i < outrigger544::frameNames.size(); ++i) {
+        const auto frame = vehicle->frames.outriggers[i];
+        if (frame) {
+          const auto position = at<Matrix>(frame,16).position;
+          I::Text("%s: (%.3f, %.3f, %.3f)  |  %.3f m",
+                  outrigger544::frameNames[i],position.x,position.y,position.z,
+                  i < 2 ? rig.slide() : rig.jack());
+        } else {
+          I::Text("%s: ausente",outrigger544::frameNames[i]);
+        }
+      }
+      I::Text("Pose: %.1f %%  |  Operacion: %.1f %%",
+              100.f*rig.distance/outrigger544::totalTravel,
+              100.f*(outriggerHold.completed ? 1.f : rig.progress()));
+    }
+  }
+  I::End();
+}
+
+inline bool tickOutriggers(const Vec *player, bool debug, const char *unavailable = nullptr) {
+  Vehicle *selected = nullptr;
+  const Vehicle *nearest = nullptr;
+  float best = 100.f, nearestDistance = 19.f*19.f, distance = -1.f;
+  const char *nearestReason = "Firetruck LA 544 no detectado";
+  if (player) {
+    for (auto &[car,vehicle] : vehicles) {
+      if (vehicle.model != outrigger544::firela)
+        continue;
+      const Vec offset = *player - vehicle.world.position;
+      const float rootDistance = dot(offset,offset);
+      if (rootDistance < nearestDistance) {
+        nearest = &vehicle;
+        nearestDistance = rootDistance;
+        distance = -1.f;
+        nearestReason = "Fuera de la zona lateral";
+        if (!vehicle.poweredOutriggers) {
+          const auto &frames = vehicle.frames;
+          nearestReason = (!frames.outriggerBase ||
+                           std::find(frames.outriggers.begin(),frames.outriggers.end(),nullptr) != frames.outriggers.end())
+              ? "Frames ausentes: comprueba el firela.dff activo"
+              : "Los cuatro dummies no tienen los padres requeridos";
+        }
+      }
+      if (!vehicle.poweredOutriggers)
+        continue;
+      // RenderWare's current LTM includes the chassis and kingpin transforms.
+      const auto &base = *reinterpret_cast<Matrix *(__cdecl *)(void *)>(0x7F0990)(vehicle.frames.outriggerBase);
+      const Vec local = localOffset(base,*player);
+      for (unsigned side = 0; side < 2; ++side) {
+        const Vec delta = local - vehicle.outriggerRest[side].position;
+        const float outward = side ? delta.x : -delta.x;
+        const float squared = dot(delta,delta);
+        if (&vehicle == nearest && (distance < 0 || squared < distance*distance))
+          distance = std::sqrt(squared);
+        if (outward >= .12f && outward <= 1.65f && std::abs(delta.y) <= .68f &&
+            std::abs(delta.z) <= 1.25f && squared < best) {
+          selected = &vehicle;
+          best = squared;
+        }
       }
     }
   }
+
+  const bool down = (GetAsyncKeyState('R') & 0x8000) != 0;
+  const char *blocked = unavailable;
   SampFocus focus;
-  if (!selected || !panelSemiBold || !panelMedium || safe || !focus.sample() || focus.busy || focus.mode != 0) {
-    outriggerAvailable = false;
-    outriggerHeld = false;
-    return false;
+  if (!blocked) {
+    if (!selected)
+      blocked = nearestReason;
+    else if (!panelSemiBold || !panelMedium)
+      blocked = "Fuentes Inter del HUD ausentes";
+    else if (safe)
+      blocked = "Otro panel controla la entrada";
+    else if (!focus.sample())
+      blocked = "No se pudo leer el estado de SA-MP";
+    else if (focus.busy || focus.mode != 0)
+      blocked = "Chat, dialogo o cursor de SA-MP activo";
   }
-  auto &vehicle = *selected;
-  auto &rig = vehicle.outriggers;
+  const bool inputFree = !blocked;
+  if (selected && inputFree) {
+    const auto &ladder = selected->motion;
+    if (!selected->outriggers.retract() && selected->moving)
+      blocked = "Detén el vehículo para desplegar.";
+    else if (selected->outriggers.retract() &&
+             (ladder.rotation != 0 || ladder.elevation != 0 || ladder.extension != 0))
+      blocked = "Devuelve la aeroescala a reposo.";
+  }
+  outriggerAvailable = !blocked;
+  const bool canMove = outriggerHold.update(down, blocked ? nullptr : selected->clump,
+                                           selected ? selected->generation : 0);
+  if (canMove && selected->outriggers.step(I::GetIO().DeltaTime)) {
+    const auto pose = outrigger544::pose(selected->outriggerRest,selected->outriggers);
+    const auto &frames = selected->frames;
+    for (unsigned i = 0; i < pose.size(); ++i)
+      at<Matrix>(frames.outriggers[i],16) = pose[i];
+    reinterpret_cast<void *(__cdecl *)(void *)>(0x7F0910)(frames.outriggerBase);
+    outriggerHold.completed = !selected->outriggers.partial();
+  }
+  if (debug)
+    outriggerDiagnostics(selected ? selected : nearest,selected ? std::sqrt(best) : distance,down,
+                         !blocked && down && outriggerHold.waiting ? "Suelta R antes de continuar" : blocked);
+  if (!inputFree)
+    return false;
+  const auto &rig = selected->outriggers;
   const bool retract = rig.retract();
-  const char *blocked = nullptr;
-  if (!retract && vehicle.moving)
-    blocked = "Detén el vehículo para desplegar.";
-  const auto &ladder = vehicle.motion;
-  if (retract && (ladder.rotation != 0 || ladder.elevation != 0 || ladder.extension != 0))
-    blocked = "Devuelve la aeroescala a reposo.";
   const char *action = rig.partial()
       ? (retract ? "CONTINUAR RETRACCIÓN" : "CONTINUAR DESPLIEGUE")
       : (retract ? "RETRAER ESTABILIZADORES" : "DESPLEGAR ESTABILIZADORES");
-  static BYTE *lastClump = nullptr;
-  static BYTE lastGeneration = 0;
-  static bool completed = false;
-  const bool held = outriggerHeld && (GetAsyncKeyState('R') & 0x8000);
-  if (!held)
-    completed = false;
-  if (lastClump != vehicle.clump || lastGeneration != vehicle.generation)
-    outriggerHeld = false;
-  lastClump = vehicle.clump;
-  lastGeneration = vehicle.generation;
-  outriggerAvailable = !blocked;
-  if (blocked)
-    outriggerHeld = false;
-  if (!blocked && held && outriggerHeld && !completed && rig.step(I::GetIO().DeltaTime)) {
-    const auto &frames = vehicle.frames.outriggers;
-    for (unsigned i = 0; i < frames.size(); ++i) {
-      auto &matrix = at<Matrix>(frames[i],16);
-      matrix = vehicle.outriggerRest[i];
-      matrix.position = matrix.position + (i < 2
-          ? matrix.right * (i == 0 ? -rig.slide() : rig.slide())
-          : matrix.up * -rig.jack());
-      matrix.flags &= ~0x20000u;
-    }
-    reinterpret_cast<void (__cdecl *)(void *)>(0x7F0910)(vehicle.frames.outriggerBase);
-    completed = !rig.partial();
-  }
-  drawPrompt(true, completed ? 1.f : rig.progress(), true, action,
-             blocked ? blocked : "Mantén pulsado R para mover.", 'R');
+  drawPrompt(true,outriggerHold.completed ? 1.f : rig.progress(),true,action,
+             blocked ? blocked : down && outriggerHold.waiting ? "Suelta R antes de continuar." :
+             "Mantén pulsado R para mover.",'R');
   return true;
 }
 
-inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
+inline bool tick(BYTE *ped, ULONGLONG now, bool debug, bool outriggerDebug) {
   const auto matrix = ped ? at<Matrix *>(ped,0x14) : nullptr;
   const bool onFoot = matrix && at<float>(ped,0x540) > 0;
   const Vec player = onFoot ? matrix->position : Vec{};
@@ -705,8 +769,7 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
   if (!key)
     waitForKeyUp = false;
   if (panelState != PanelState::Closed) {
-    outriggerAvailable = false;
-    outriggerHeld = false;
+    tickOutriggers(onFoot ? &player : nullptr,outriggerDebug,"Panel de aeroescala abierto o minimizado");
     const auto it = vehicles.find(opened);
     const auto identity = retained.find(opened);
     const bool valid = onFoot && it != vehicles.end() && identity != retained.end() &&
@@ -753,8 +816,7 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
   if (ui.fade >= .01f)
     draw(false);
   if (!onFoot) {
-    outriggerAvailable = false;
-    outriggerHeld = false;
+    tickOutriggers(nullptr,outriggerDebug,"Jugador no disponible a pie");
     hold = nullptr;
     return false;
   }
@@ -791,10 +853,9 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug) {
     diagnostics(nearest,player,blocked);
   if (!candidate || blocked) {
     hold = nullptr;
-    return tickOutriggers(player);
+    return tickOutriggers(&player,outriggerDebug);
   }
-  outriggerAvailable = false;
-  outriggerHeld = false;
+  tickOutriggers(&player,outriggerDebug,"Zona del puesto de la aeroescala");
   const auto clump = vehicles.at(candidate).clump;
   const bool pressed = key && !waitForKeyUp;
   if (!pressed || hold != candidate || holdClump != clump) {
