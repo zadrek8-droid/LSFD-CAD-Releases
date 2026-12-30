@@ -147,6 +147,7 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   assert.equal(observer.http(),101);
   assert.equal(publicSession.payload.role,"Observer");
   assert.equal(publicSession.payload.apparatusSyncVersion,1);
+  assert.equal(publicSession.payload.apparatusDriveVersion,1);
   assert.equal(publicSession.payload.sarpDiagnostics,false);
   assert.equal(publicSession.payload.clientTelemetry,false);
   assert.equal(publicSession.revision,0);
@@ -174,6 +175,10 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
   assert.equal((await watch(publicPeer,"error")).payload.code,"unverified");
   await watch(observer);
   assert.equal((await watch(publicPeer)).payload.epoch,epoch);
+  observer.fire("apparatus.sync",{v:1,profile:"tiller-544-v131",vehicle:87,
+    op:"drive",epoch,mode:true,angle:.24});
+  assert.deepEqual((await publicPeer.next("apparatus.drive")).payload.drive,
+    {mode:true,angle:.24,revision:1});
 
   const owner = (await sync(observer,"acquire","acquired",{epoch})).payload;
   assert.equal((await sync(publicPeer,"acquire","error",{epoch,playerId:42})).payload.code,"busy");

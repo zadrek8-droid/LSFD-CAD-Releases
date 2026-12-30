@@ -27,7 +27,7 @@ const publicSnapshot = {
 };
 const publicEvents = new Set(["session","snapshot","clock","ack","error",
   "apparatus.snapshot","apparatus.state","apparatus.reset","apparatus.error",
-  "apparatus.acquired","apparatus.renewed","apparatus.updated","apparatus.released"]);
+  "apparatus.acquired","apparatus.renewed","apparatus.updated","apparatus.released","apparatus.drive"]);
 const maxObservers = 128;
 let observers = 0, upgradeTokens = 32, lastUpgrade = performance.now();
 const sarp = createSarp(env);
