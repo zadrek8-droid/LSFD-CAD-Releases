@@ -48,6 +48,9 @@ if (Test-Path -LiteralPath $installNotes -PathType Leaf) {
   Copy-Item -LiteralPath $installNotes -Destination "$client/APPARATUS.md"
   Copy-Item -LiteralPath "$repo/PUMP_SYSTEM_GUIDE.md" -Destination $client
 }
+if ([version]$version -ge [version]'1.5.0') {
+  Copy-Item -LiteralPath "$repo/docs/ARTICULATED_DRIVING.md","$repo/CHANGELOG.md" -Destination $client
+}
 $configFile = if ($Private) { 'config.ini' } else { 'config.defaults.ini' }
 Copy-Item -LiteralPath "$repo/client/config.example.ini" -Destination (Join-Path $data $configFile)
 

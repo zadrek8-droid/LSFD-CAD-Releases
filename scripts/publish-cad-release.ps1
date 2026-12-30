@@ -12,7 +12,7 @@ if (!$Distribution) { $Distribution = Join-Path $PSScriptRoot '../FINAL/modloade
 $distributionRoot = (Resolve-Path -LiteralPath $Distribution).Path
 if ((Split-Path -Leaf $distributionRoot) -ne 'modloader') { throw 'Expected a modloader directory.' }
 $output = Split-Path -Parent $distributionRoot
-$displayVersion = if ($Version -eq '1.1.0') { '1.1' } else { $Version }
+$displayVersion = if ($Version -in '1.1.0','1.5.0') { $Version.Substring(0,$Version.Length-2) } else { $Version }
 $asset = "LSFD-CAD-V$displayVersion.7z"
 $package = Join-Path $output $asset
 $client = Join-Path $distributionRoot 'LSFD CAD'

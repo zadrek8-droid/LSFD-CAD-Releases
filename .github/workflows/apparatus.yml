@@ -10,6 +10,7 @@ on:
       - tests/diagnostic_log.cpp
       - tests/queue*.cpp
       - tests/apparatus.cpp
+      - tests/articulation_544.cpp
       - .github/workflows/apparatus.yml
   workflow_dispatch:
 permissions:
@@ -24,7 +25,7 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSROOT=%%i"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars32.bat"
-          for %%t in (queue queue_win apparatus mdt_math diagnostic_log) do (
+          for %%t in (queue queue_win apparatus articulation_544 mdt_math diagnostic_log) do (
             cl /EHsc /std:c++17 /utf-8 tests\%%t.cpp user32.lib || exit /b 1
             %%t.exe || exit /b 1
           )

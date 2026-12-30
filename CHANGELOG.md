@@ -1,3 +1,9 @@
+## LSFD CAD V1.5
+
+- Añade conducción articulada visual al Firetruck LA 544, con modo estándar inicial y selector por vehículo.
+- Sincroniza el ángulo y modo mediante MFC y conserva el estado al detenerse y al desplegar los mecanismos.
+- Adapta la jerarquía del Truck 11 y los puntos E y R para acompañar al remolque. [Instalación y compatibilidad](docs/release-v1.5.0.md)
+
 ## LSFD CAD V1.4.3
 
 - E y R solicitan automáticamente la misma concesión exclusiva del Tiller por sesión pública de MFC.

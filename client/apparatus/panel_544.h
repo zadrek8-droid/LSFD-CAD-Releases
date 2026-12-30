@@ -794,7 +794,7 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug, bool outriggerDebug) {
                        it->second.generation == identity->second.generation && !it->second.reason &&
                        (!operatorZone(it->second.platform,player,it->second.profile.foot).blocked ||
                         (it->second.poweredAerial &&
-                         !operatorZone(it->second.world,player,it->second.openedFoot).blocked));
+                         !operatorZone(it->second.deckWorld,player,it->second.openedFoot).blocked));
     if (debug)
       diagnostics(it == vehicles.end() ? nullptr : &it->second,player,
                   valid ? (panelState == PanelState::Open ? "Panel abierto" : "Panel minimizado") : "Fuera de la zona o vehiculo no disponible");
@@ -891,7 +891,7 @@ inline bool tick(BYTE *ped, ULONGLONG now, bool debug, bool outriggerDebug) {
     opened = candidate;
     openedClump = clump;
     auto &vehicle = vehicles.at(candidate);
-    vehicle.openedFoot = localOffset(vehicle.world,vehicle.platform.transform(vehicle.profile.foot));
+    vehicle.openedFoot = localOffset(vehicle.deckWorld,vehicle.platform.transform(vehicle.profile.foot));
     restorePositions(candidate,vehicle);
     resetHold();
   }

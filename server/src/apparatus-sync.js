@@ -13,14 +13,16 @@ const near = (a,b) => Math.hypot(...a.map((x,i) => x-b[i])) <= 10;
 const witnessMs = 2600;
 const leaseMs = 2400;
 const panelStopped = s => ({ ...s, motion:false, returning:0 });
+const standard = () => ({mode:false,angle:0,revision:0});
 const sameAerial = (a,b) => a.extension === b.extension &&
   a.rotation === b.rotation && a.elevation === b.elevation;
 
 function service(send, clock = () => performance.now(), log = () => {}) {
-  const rooms = new Map(), clients = new Map();
+  const rooms = new Map(), clients = new Map(), parked = new Map();
+  const parkedKey = (client,id) => `${client.scope}/${id}`;
   const emit = (c,event,p,rid) => send(c,"apparatus."+event,{...p,profile},rid);
   const body = entry => ({ vehicle:entry.id, epoch:entry.epoch, rev:entry.rev,
-    busy:!!entry.owner, state:entry.state });
+    busy:!!entry.owner, state:entry.state, drive:entry.drive });
   const broadcast = (e,event="state") => {
     for (const c of e.watchers.keys()) emit(c,event,body(e));
   };
@@ -35,10 +37,15 @@ function service(send, clock = () => performance.now(), log = () => {}) {
   function unwatch(c,client,id) {
     const e = client.entries.get(id);
     if (!e) return;
+    const lastPosition = e.watchers.get(c)?.position;
     e.watchers.delete(c);
     client.entries.delete(id);
     if (e.owner?.sid === c.sid) release(e,"unwatch");
     if (!e.watchers.size) {
+      if (lastPosition && (e.drive.mode || e.drive.angle !== 0)) {
+        if (parked.size >= 256) parked.delete(parked.keys().next().value);
+        parked.set(parkedKey(client,id),{drive:e.drive,position:lastPosition,until:clock()+60000});
+      }
       e.state = zero();
       broadcast(e,"reset");
       for (const watcher of e.watchers.keys()) clients.get(watcher).entries.delete(id);
@@ -75,7 +82,8 @@ function service(send, clock = () => performance.now(), log = () => {}) {
         return fail("scope");
       disconnect(c);
       if (!rooms.has(p.scope)) rooms.set(p.scope,new Map());
-      clients.set(c,{scope:p.scope,room:rooms.get(p.scope),entries:new Map(),pending:new Map()});
+      clients.set(c,{scope:p.scope,room:rooms.get(p.scope),entries:new Map(),pending:new Map(),
+        driveAt:now,driveTokens:3});
       emit(c,"snapshot",{scope:p.scope},rid);
       return;
     }
@@ -90,7 +98,12 @@ function service(send, clock = () => performance.now(), log = () => {}) {
         return fail("position");
       if (!e) {
         if (client.room.size >= 256 || client.entries.size >= 64) return fail("capacity");
-        e = {id,epoch:randomUUID(),rev:0,state:zero(),watchers:new Map(),owner:null,heartbeat:0};
+        const key = parkedKey(client,id), previous = parked.get(key);
+        parked.delete(key);
+        const drive = previous && previous.until > now && near(previous.position,p.position)
+          ? previous.drive : standard();
+        e = {id,epoch:randomUUID(),rev:0,state:zero(),drive,
+          watchers:new Map(),owner:null,heartbeat:0};
         client.room.set(id,e);
       } else if (!e.watchers.has(c)) {
         if (client.entries.size >= 64) return fail("capacity");
@@ -114,6 +127,20 @@ function service(send, clock = () => performance.now(), log = () => {}) {
       client.pending.delete(id);
       return;
     }
+    if (p.op === "drive") {
+      if (!e || e.epoch !== p.epoch) return fail("instance");
+      if (typeof p.mode !== "boolean" || !numeric(p.angle,-.55,.55) || (!p.mode && p.angle !== 0))
+        return fail("range");
+      const tokens = Math.min(3,client.driveTokens+(now-client.driveAt)*.012);
+      if (tokens < 1) return fail("rate");
+      client.driveTokens = tokens-1;
+      client.driveAt = now;
+      if (p.mode === e.drive.mode && p.angle === e.drive.angle) return;
+      e.drive = {mode:p.mode,angle:p.angle,revision:e.drive.revision+1};
+      for (const watcher of e.watchers.keys())
+        emit(watcher,"drive",{vehicle:id,epoch:e.epoch,drive:e.drive});
+      return;
+    }
     if (!e || !e.watchers.has(c) || e.epoch !== p.epoch) return fail("instance");
     if (p.op === "unwatch") { unwatch(c,client,id); return; }
     if (p.op === "reset") {
@@ -122,6 +149,7 @@ function service(send, clock = () => performance.now(), log = () => {}) {
       release(e,"reset");
       e.epoch = randomUUID();
       e.state = zero();
+      e.drive = standard();
       e.rev = 0;
       broadcast(e,"reset");
       for (const watcher of e.watchers.keys()) clients.get(watcher).entries.delete(id);
@@ -176,6 +204,8 @@ function service(send, clock = () => performance.now(), log = () => {}) {
   }
   function tick() {
     const now = clock();
+    for (const [key,value] of parked)
+      if (now >= value.until) parked.delete(key);
     for (const room of rooms.values())
       for (const e of room.values()) expire(e,now);
   }

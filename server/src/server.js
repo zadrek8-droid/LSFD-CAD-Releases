@@ -223,6 +223,7 @@ wss.on("connection", (c,req,publicObserver) => {
     send(c, "session", {
       apparatusVersion: c.cadAuthenticated ? 1 : 0,
       apparatusSyncVersion: c.cadAuthenticated || publicObserver ? 1 : 0,
+      apparatusDriveVersion: c.cadAuthenticated || publicObserver ? 1 : 0,
       ...(publicObserver ? {instance:"public"} : {instance, sessionId:c.sid.slice(0,8)}),
       role: publicObserver ? "Observer" : c.admin ? "Dispatcher" : "Normal",
       version,

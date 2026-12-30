@@ -1,5 +1,6 @@
 # Documentación técnica
 
+- [V1.5 · Conducción articulada del Firetruck LA](./release-v1.5.0.md)
 - [V1.4.3 · Control público del Tiller](./release-v1.4.3.md)
 - [ARCHITECTURE](./ARCHITECTURE.md)
 - [CLIENT_ASI](./CLIENT_ASI.md)

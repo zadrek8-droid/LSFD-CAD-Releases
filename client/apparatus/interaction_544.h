@@ -8,6 +8,7 @@ struct Frames {
   BYTE *donorTurn = nullptr, *donorBase = nullptr, *donorConsole = nullptr;
   BYTE *donorBoom = nullptr, *donorLadder = nullptr, *kingpin = nullptr;
   std::array<BYTE *,4> aerial{}, outriggers{};
+  std::array<BYTE *,2> rearWheels{};
   BYTE *outriggerBase = nullptr;
   BYTE *middleMesh = nullptr, *tipMesh = nullptr;
 };
@@ -19,7 +20,7 @@ struct Profile {
 struct Vehicle {
   BYTE *root = nullptr, *clump = nullptr;
   Frames frames;
-  Matrix world{}, platform{};
+  Matrix world{}, platform{}, deckWorld{}, hitchRest{};
   bool seen = false, syncNearby = false;
   short model = 0;
   BYTE generation = 0;
@@ -29,6 +30,13 @@ struct Vehicle {
   Vec openedFoot{};
   outrigger544::Motion outriggers;
   std::array<Matrix,4> outriggerRest{};
+  std::array<Matrix,2> wheelRest{};
+  std::array<Vec,2> wheelCenters{};
+  std::array<float,2> wheelSpin{};
+  articulation544::Motion drive;
+  articulation544::Hitch lastWheelHitch{};
+  double shownAngle = 0;
+  bool driveCapable = false, driveInitialized = false, wheelSample = false;
   bool poweredOutriggers = false, moving = false;
   bool poweredAerial = false;
   const char *reason = nullptr;
@@ -58,6 +66,8 @@ inline BYTE *__cdecl findFrames(BYTE *frame, void *context) {
     if (!strcmp(name,"ladder_section_02")) frames.middleMesh = frame;
     if (!strcmp(name,"forks")) frames.tipMesh = frame;
     if (!strcmp(name,"tiller_kingpin")) frames.kingpin = frame;
+    if (!strcmp(name,"x_wheel_lr")) frames.rearWheels[0] = frame;
+    if (!strcmp(name,"x_wheel_rr")) frames.rearWheels[1] = frame;
   }
   reinterpret_cast<void *(__cdecl *)(void *, Callback, void *)>(0x7F0DC0)(frame,findFrames,context);
   return frame;
@@ -110,6 +120,12 @@ inline bool platformWorld(BYTE *frame, BYTE *root, Matrix &world) {
   while (depth)
     world = compose(world,chain[--depth]);
   return true;
+}
+
+inline bool descendsFrom(BYTE *frame, BYTE *parent) {
+  for (unsigned depth = 0; frame && depth < 8; ++depth, frame = at<BYTE *>(frame,4))
+    if (frame == parent) return true;
+  return false;
 }
 
 inline Vec localOffset(const Matrix &matrix, Vec point) {
@@ -197,11 +213,32 @@ inline void scanNearby(Vec pedestrian) {
       if (vehicle.poweredAerial)
         for (unsigned axis = 0; axis < vehicle.rest.size(); ++axis)
           vehicle.rest[axis] = at<Matrix>(vehicle.frames.aerial[axis],16);
+      const auto pivot = vehicle.frames.kingpin;
+      const auto &wheels = vehicle.frames.rearWheels;
+      vehicle.driveCapable = vehicle.poweredAerial && vehicle.poweredOutriggers && pivot &&
+          at<BYTE *>(vehicle.frames.aerial[0],4) == pivot && descendsFrom(base,pivot) &&
+          descendsFrom(wheels[0],pivot) && descendsFrom(wheels[1],pivot);
+      if (vehicle.driveCapable) {
+        vehicle.hitchRest = at<Matrix>(pivot,16);
+        for (unsigned i = 0; i < wheels.size(); ++i) {
+          Matrix neutral{{1,0,0},0,{0,1,0},0,{0,0,1},0,{},0};
+          platformWorld(wheels[i],pivot,neutral);
+          vehicle.wheelCenters[i] = neutral.position;
+          vehicle.wheelRest[i] = at<Matrix>(wheels[i],16);
+        }
+      } else if (at<short>(car,0x22) == outrigger544::firela) {
+        static bool reported = false;
+        if (!reported)
+          diagnostic("Firetruck LA: articulation frame hierarchy missing or incompatible");
+        reported = true;
+      }
     }
     vehicle.seen = true;
     vehicle.syncNearby = observed;
     vehicle.model = at<short>(car,0x22);
-    vehicle.world = vehicle.platform = *world;
+    vehicle.world = vehicle.platform = vehicle.deckWorld = *world;
+    if (vehicle.driveCapable)
+      platformWorld(vehicle.frames.kingpin,root,vehicle.deckWorld);
     const auto speed = at<Vec>(car,0x44);
     vehicle.moving = outrigger544::moving(speed);
     if (!nearby)

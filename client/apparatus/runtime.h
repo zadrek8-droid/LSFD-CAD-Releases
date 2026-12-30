@@ -2,6 +2,7 @@
 #include "picking.h"
 #include "aerial_544.h"
 #include "outrigger_544.h"
+#include "articulation_544.h"
 namespace apparatusCad {
 using namespace mdt;
 struct Component {
@@ -370,7 +371,7 @@ inline void tick() {
       tiller::scanNearby(position->position);
     else
       for (auto &[car,vehicle] : tiller::vehicles) vehicle.seen = false;
-    tiller::sync::begin(now,position != nullptr);
+    tiller::sync::begin(now,position != nullptr,observer);
   } else {
     tiller::sync::begin(now,false);
   }
@@ -640,6 +641,7 @@ inline void apparatusSettings() {
   };
   if (I::Checkbox("Enable apparatus", &enabled))
     write("Enabled", enabled ? "true" : "false");
+  tiller::sync::drivingSetting();
   char key[2] = {char(interaction), 0};
   if (I::InputText("Interaction key", key, 2,
                    ImGuiInputTextFlags_CharsUppercase) &&
