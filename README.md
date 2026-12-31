@@ -2,7 +2,7 @@
 
 **Despacho, comunicaciones y simulación de aparatos para GTA San Andreas.**
 
-[Descargar versión estable v1.0.5.7](https://github.com/zadrek8-droid/LSFD-CAD-Releases/releases/tag/v1.0.5.7) · [Documentación técnica](docs/INDEX.md) · [Compilación](docs/BUILD_GUIDE.md) · [Changelog](CHANGELOG.md)
+[Descargar LSFD CAD](https://github.com/zadrek8-droid/LSFD-CAD-Releases/releases/latest) · [Documentación técnica](docs/INDEX.md) · [Compilación](docs/BUILD_GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ![Guía interactiva de la bomba en LSFD CAD V1.0.5](docs/images/pump-hydraulic.png)
 
@@ -35,6 +35,6 @@ El ASI C++ x86 se ejecuta en GTA y se conecta a MFC mediante WebSocket. MFC vali
 
 ## Créditos y derechos
 
-ImGui, MinHook y nlohmann/json son dependencias externas. Los avisos de Inter y Share Tech Mono acompañan sus fuentes SIL OFL. Las referencias a ModelExtras conservan el [aviso MIT de Grinch_](docs/licenses/ModelExtras.txt). IRI usa llama.cpp y el GGUF de Qwen indicados en su [documentación](docs/IRI_SYSTEM.md).
+ImGui, MinHook y nlohmann/json son dependencias externas. Los avisos de Inter y Share Tech Mono acompañan sus fuentes SIL OFL. Las referencias a ModelExtras conservan el [aviso MIT de Grinch_](docs/licenses/ModelExtras.txt). IRI 2.0 admite Gemini Decisions desde MFC y reconocimiento local desde el ASI. [Documentación de IRI](docs/IRI_SYSTEM.md)
 
 La autorización documentada de los vehículos se limita al Engine 11 en la distribución aprobada. El snapshot conserva los avisos de terceros y el proyecto carece de una licencia general declarada en esta entrega. Consulta el [inventario de derechos](docs/REDISTRIBUTION.md) antes de reutilizar o redistribuir material.

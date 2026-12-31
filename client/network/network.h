@@ -55,7 +55,7 @@ std::deque<J> outgoing, incoming;
 std::atomic_bool iriSupported{false}, iriEnabled{true}, iriFallback{false};
 std::map<S,J> iriReplies;
 std::set<S> iriAwaiting;
-J iriDiagnostic=J::object();
+J iriDiagnostic=J::object(), iriTestResult=J::object();
 inline J takeIriReply(const S &request) {
   std::lock_guard lock(gate);
   auto reply=iriReplies.extract(request);
@@ -591,11 +591,15 @@ bool session(const S &access, bool allowFallback) {
       }
       if (m["event"] == "error")
         cadlog::event(cadlog::Level::Debug,"MFC","MFC rejected an application request; private payload omitted");
-      if (m["event"] == "iriResult" || m["event"] == "iriStatus") {
+      if (m["event"] == "iriResult" || m["event"] == "iriStatus" || m["event"] == "iriTest") {
         std::lock_guard lock(gate);
         const auto &payload=m["payload"];
-        for (auto key : {"health","model","last","processed","errors","queued"})
+        for (auto key : {"health","provider","model","last","processed","errors","queued","live",
+                         "queries","dailyUsed","dailyLimit","tokens","cacheHits","fallbacks",
+                         "modelFallbacks","latencyMs"})
           if (payload.contains(key)) iriDiagnostic[key]=payload[key];
+        if (m["event"] == "iriTest")
+          iriTestResult=payload;
         const auto request=m.value("requestId",S{});
         if (m["event"] == "iriResult" && iriAwaiting.count(request))
           iriReplies.insert_or_assign(request,payload);
@@ -625,6 +629,7 @@ bool session(const S &access, bool allowFallback) {
     iriReplies.clear();
     iriAwaiting.clear();
     iriDiagnostic.clear();
+    iriTestResult.clear();
     sounds.clear();
   }
   closeTone();

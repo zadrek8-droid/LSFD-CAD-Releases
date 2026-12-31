@@ -1081,7 +1081,7 @@ void settings() {
   apparatusSettings();
   preferences();
   apiDiagnostics();
-  if (I::CollapsingHeader("Intelligent Radio Interpreter")) {
+  if (I::CollapsingHeader("IRI 2.0 — Cloud Intelligence")) {
     bool enabled=iriEnabled;
     if (I::Checkbox("Enable IRI",&enabled)) {
       iriEnabled=enabled;
@@ -1094,22 +1094,44 @@ void settings() {
       sendOp("iriStatus");
       next=time+5000;
     }
-    J data;
+    J data, testResult;
     {
       std::lock_guard lock(gate);
       data=iriDiagnostic;
+      testResult=iriTestResult;
     }
     I::TextUnformatted((online && iriSupported ? data.value("health",S{"AI OFFLINE"})
                                                : S{"AI OFFLINE"}).c_str());
     if (!iriEnabled || iriFallback || data.value("health",S{})!="AI ONLINE")
       I::TextUnformatted("FALLBACK ACTIVE");
-    I::TextUnformatted(data.value("model",S{"Qwen2.5-1.5B-Instruct Q4_K_M"}).c_str());
-    I::Text("Processed %d | Errors %d | Queue %d",data.value("processed",0),
-            data.value("errors",0),data.value("queued",0));
+    I::Text("%s | %s",data.value("provider",S{"Google Gemini"}).c_str(),
+            data.value("model",S{"-"}).c_str());
+    I::Text("Live cloud processing: %s", data.value("live",false) ? "Enabled" : "Disabled");
+    I::Text("Queries %d | Daily estimate %d / %d | Input tokens %d",
+            data.value("queries",0),data.value("dailyUsed",0),data.value("dailyLimit",0),
+            data.value("tokens",0));
+    I::Text("Mean %d ms | Cache hits %d | Errors %d",data.value("latencyMs",0),
+            data.value("cacheHits",0),data.value("errors",0));
+    I::Text("Decision 1 attempts %d | Local fallbacks %d",data.value("modelFallbacks",0),
+            data.value("fallbacks",0));
     if (data.contains("last") && data["last"].is_object()) {
       const auto &last=data["last"];
       I::Text("%d ms",last.value("latencyMs",0));
       I::TextWrapped("%s",join(last.value("intents",J::array())).c_str());
+    }
+    static int sample=0;
+    static ULONGLONG nextProbe=0;
+    const char *examples[]={"Arrival and reinforcements","Negated arrival","Tactical ventilation"};
+    I::Combo("Synthetic communication",&sample,examples,IM_ARRAYSIZE(examples));
+    I::BeginDisabled(!online || !iriSupported || time<nextProbe);
+    if (btn("Test classification")) {
+      sendOp("iriTest",{{"sample",sample}});
+      nextProbe=time+3000;
+    }
+    I::EndDisabled();
+    if (testResult.contains("fallback")) {
+      I::TextUnformatted(testResult.value("fallback",true) ? "Local recognizer required" : "Cloud classification");
+      I::TextWrapped("%s",join(testResult.value("intents",J::array())).c_str());
     }
   }
   if (!online && btn("Connect"))

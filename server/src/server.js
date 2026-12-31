@@ -31,8 +31,13 @@ const publicEvents = new Set(["session","snapshot","clock","ack","error",
 const maxObservers = 128;
 let observers = 0, upgradeTokens = 32, lastUpgrade = performance.now();
 const sarp = createSarp(env);
-const iri = createIri(env);
-const iriEnabledForStatus = Boolean(env.IRI_URL);
+const iri = createIri({...env, GEMINI_API_KEY:process.env.GEMINI_API_KEY});
+const iriEnabledForStatus = Boolean(env.IRI_URL) || iri.diagnostics().live;
+const iriProbes = [
+  {channel:2, text:"Metro de Rescue 811, estamos aca, hay dos heridos de bala, mandame otra ambulancia y policia"},
+  {channel:2, text:"RA811 para Metro, no estamos en el lugar"},
+  {channel:5, text:"E11 para T11, estamos ventilando"},
+];
 const read = (f) => JSON.parse(fs.readFileSync(f)),
   pin = network.pin ?? read("database/pin.json");
 const database = env.DATABASE_PATH || (mode === "production" ? "/data/lsfd.sqlite" : "database/lsfd.sqlite");
@@ -291,14 +296,19 @@ wss.on("connection", (c,req,publicObserver) => {
         apparatus.handle(c,mdtUnit(),p,rid);
         return;
       }
-      else if (op === "iriStatus" || op === "iriRadio") {
+      else if (op === "iriStatus" || op === "iriRadio" || op === "iriTest") {
         check(c.cadAuthenticated, "Authenticated CAD access required");
         if (op === "iriStatus") {
           check(Object.keys(p).length === 0, "Unexpected diagnostic parameters");
-          if (c.iriStatusPending) return;
-          c.iriStatusPending = true;
-          void iri.check().then(() => send(c, "iriStatus", iri.diagnostics(), rid))
-            .finally(() => { c.iriStatusPending = false; });
+          send(c, "iriStatus", iri.diagnostics(), rid);
+        } else if (op === "iriTest") {
+          check(Object.keys(p).length === 1 && Number.isInteger(p.sample) && iriProbes[p.sample],
+            "Unknown synthetic radio sample");
+          const time = Date.now();
+          check(!c.lastIriTest || time - c.lastIriTest >= 3000, "Wait before testing again");
+          c.lastIriTest = time;
+          iri.submit({...iriProbes[p.sample], slot:7, character:"Synthetic IRI Test"},
+            c.sid, output => send(c, "iriTest", output, rid), true);
         } else {
           iri.submit(p, c.sid, output => send(c, "iriResult", output, rid));
         }

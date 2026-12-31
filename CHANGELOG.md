@@ -1,3 +1,9 @@
+## LSFD CAD V1.6.0
+
+- Integra Gemini Decisions en MFC con clasificación de varias intenciones, correlación global, caché y límites de cuota y tiempo.
+- Mantiene el reconocedor C++ como respaldo y utiliza el catálogo de clips, unidades y canales de la radio.
+- Añade diagnóstico de IRI y muestras sintéticas de prueba al panel del CAD. [Instalación y configuración](docs/release-v1.6.0.md)
+
 ## LSFD CAD V1.5.1
 
 - Fija al chasis delantero las cortinas de los compartimentos del tractor del Firetruck LA. Las cortinas del remolque siguen al pivote. [Instalación y verificación](docs/release-v1.5.1.md)

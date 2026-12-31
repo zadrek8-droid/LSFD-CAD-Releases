@@ -1,5 +1,7 @@
 # Documentación técnica
 
+- [V1.6.0 · IRI 2.0 Cloud Intelligence](./release-v1.6.0.md)
+
 - [V1.5.1 · Cortinas del tractor del Firetruck LA](./release-v1.5.1.md)
 - [V1.5 · Conducción articulada del Firetruck LA](./release-v1.5.0.md)
 - [V1.4.3 · Control público del Tiller](./release-v1.4.3.md)

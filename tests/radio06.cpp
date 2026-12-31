@@ -1,4 +1,5 @@
 #include <fstream>
+#include <chrono>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -27,9 +28,13 @@ int main(int argc, char **argv) {
   if (argc == 2) {
     std::ifstream input(argv[1]);
     for (const auto &row : J::parse(input)) {
+      const auto start = std::chrono::steady_clock::now();
       auto result = engine.parse(row.at("text"), row.at("tuned"), false, row.at("source"));
+      const auto ms = std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - start).count();
       std::cout << J({{"events", result.events}, {"reason", result.reason},
-                      {"from", result.from}, {"tactical", result.tactical}}).dump() << '\n';
+                      {"from", result.from}, {"to", result.to}, {"ms", ms},
+                      {"tactical", result.tactical}}).dump() << '\n';
     }
     return 0;
   }

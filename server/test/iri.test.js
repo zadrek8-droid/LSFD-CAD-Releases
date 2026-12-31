@@ -1,6 +1,7 @@
 ﻿const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createIri, compose } = require("../src/iri");
+const { selectIntents } = require("../src/iri-decisions");
 const report = {channel:2, slot:7, character:"Synthetic Character",
   text:"Metro de Rescue 811, llegamos, tenemos heridos de bala, necesito policía"};
 const reply = {
@@ -10,8 +11,16 @@ const reply = {
     {id:"request_police", assertion:"requested", evidence:"necesito policía"},
   ],
 };
-const endpoint = {IRI_URL:"http://iri-inference:8080"};
-const ok = content => Response.json({choices:[{message:{content:JSON.stringify(content)}}]});
+const endpoint = {GEMINI_API_KEY:"fixture-only", IRI_CLOUD_ENABLED:"true",
+  IRI_CLOUD_FREE_PROJECT_CONFIRMED:"true", IRI_CLOUD_FICTIONAL_TRAFFIC:"true"};
+const resultFor = options => {
+  const {questions} = JSON.parse(options.body);
+  const answers = Object.fromEntries(Object.keys(questions).map(id => {
+    const score = ["on_scene","request_police"].includes(id) ? .999 : .01;
+    return [id,{type:"noul",noul:score,confidence:score}];
+  }));
+  return Response.json({answers,usage:{total_input_tokens:3000,total_output_tokens:0}});
+};
 test("dispatch composition keeps one voice and one caller header", () => {
   const sequence = compose(reply, report);
   assert.deepEqual(sequence.clips, ["am_onyx/Fragments/id_METRO","am_onyx/Fragments/id_RA811",
@@ -28,38 +37,78 @@ test("unknown clips, hallucinated evidence and unauthorized voice combinations",
   ]}, {...report,channel:5,text:"Rescue 811 iniciando ventilación"});
   assert.ok(tac.clips.length && tac.clips.every(clip => /^am_(eric|liam)\//.test(clip)));
 });
-test("correlates relays across slots and preserves repeated transmissions", async () => {
+test("correlates global relays, preserves repeat events and caches results", async () => {
   let runs = 0;
-  const iri = createIri(endpoint, async url => {
-    if (url.pathname === "/health") return Response.json({status:"ok"});
+  const iri = createIri(endpoint, async (url, options) => {
+    assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/decisions");
+    assert.equal(options.headers["x-goog-api-key"], "fixture-only");
+    assert.equal(JSON.parse(JSON.parse(options.body).input).radio_quote,
+      "llegamos, tenemos heridos de bala, necesito policia");
     runs++;
-    return ok(reply);
+    return resultFor(options);
   });
   const submit = (payload, socket) => new Promise(resolve => iri.submit(payload,socket,resolve));
-  const [a,b,c,d] = await Promise.all([submit(report,"A"),submit({...report,slot:1},"B"),
-    submit(report,"A"),submit(report,"B")]);
-  assert.equal(runs,2);
+  const [a,b] = await Promise.all([submit(report,"A"),submit({...report,slot:1},"B")]);
+  const [c,d] = await Promise.all([submit(report,"A"),submit(report,"B")]);
+  assert.equal(runs,1);
   assert.equal(a.eventId,b.eventId);
   assert.equal(c.eventId,d.eventId);
   assert.notEqual(a.eventId,c.eventId);
+  assert.equal(c.cacheHits,1);
   assert.equal(c.health,"AI ONLINE");
+  assert.equal(c.fallback,false);
+  assert.deepEqual(c.intents,["on_scene","request_police"]);
 });
-test("loading, malformed results and sensitive input select fallback", async () => {
+test("privacy guard and free-tier gate avoid external requests", async () => {
   let requests = 0;
-  const iri = createIri(endpoint, async url => {
-    if (url.pathname === "/health") return Response.json({status:"ok"});
-    requests++;
-    return ok({unexpected:true});
-  });
-  const result = await new Promise(resolve => iri.submit(report,"A",resolve));
-  assert.equal(result.fallback,true);
-  assert.equal(result.errors,1);
-  const blocked = await new Promise(resolve => iri.submit({...report,text:"mi contraseña es secreta"},"A",resolve));
-  assert.equal(blocked.fallback,true);
+  const fetcher = async (_, options) => { requests++; return resultFor(options); };
+  const iri = createIri(endpoint, fetcher);
+  for (const message of ["RA811 para Metro, mi contrase?a es secreta",
+    "Metro de RA811, mi tel?fono es 5551231234", "Metro de RA811, el paciente es Jorge",
+    "RA999 para Metro, llegamos", "Metro de RA811, calle falsa numero 17"]) {
+    const response = await new Promise(resolve => iri.submit({...report,text:message},"A",resolve));
+    assert.equal(response.fallback,true);
+  }
+  const disabled = createIri({...endpoint, IRI_CLOUD_FREE_PROJECT_CONFIRMED:"false"}, fetcher);
+  const response = await new Promise(resolve => disabled.submit(report,"A",resolve,true));
+  assert.equal(response.fallback,true);
+  const synthetic = createIri({...endpoint, IRI_CLOUD_FICTIONAL_TRAFFIC:"false"}, fetcher);
+  assert.equal((await new Promise(resolve => synthetic.submit(report,"A",resolve))).fallback,true);
+  assert.equal(requests,0);
+  assert.equal((await new Promise(resolve => synthetic.submit(report,"A",resolve,true))).fallback,false);
   assert.equal(requests,1);
-  const loading = createIri(endpoint, async () =>
-    Response.json({error:{message:"Loading model"}},{status:503}));
-  const retry = await new Promise(resolve => loading.submit(report,"A",resolve));
-  assert.equal(retry.health,"MODEL LOADING");
-  assert.equal(retry.fallback,true);
+});
+test("429 is isolated to the model and invalid answers fail closed", async () => {
+  const attempts = [];
+  const iri = createIri(endpoint, async (_,options) => {
+    const {model} = JSON.parse(options.body);
+    attempts.push(model);
+    return model === "gemini-decision-2" ? Response.json({}, {status:429}) :
+      Response.json({answers:{}});
+  });
+  const output = await new Promise(resolve => iri.submit(report,"A",resolve));
+  assert.equal(output.fallback,true);
+  assert.equal(output.errors,2);
+  assert.equal(output.dailyUsed,2);
+  await new Promise(resolve => iri.submit(report,"A",resolve));
+  assert.deepEqual(attempts,["gemini-decision-2","gemini-decision-1","gemini-decision-1"]);
+});
+test("expired responses cannot replay a transmission", async () => {
+  let calls = 0, done;
+  const pending = new Promise(resolve => done = resolve);
+  const iri = createIri({...endpoint, IRI_CLOUD_TIMEOUT_MS:"250", IRI_CLOUD_MODEL:"gemini-decision-1"},
+    async (_,options) => { await pending; return resultFor(options); });
+  const output = await new Promise(resolve => iri.submit(report,"A", value => {calls++; resolve(value);}));
+  assert.equal(output.fallback,true);
+  done();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls,1);
+});
+test("questions, negations, orders and hypothetical reports cannot yield a state clip", () => {
+  const reported = {on_scene:.999};
+  for (const text of ["¿ya están en el lugar?", "no estamos en el lugar", "lleguen al lugar",
+    "si llegamos, no hagan nada"]) {
+    assert.deepEqual(selectIntents(reported,text,.94),[]);
+  }
+  assert.deepEqual(selectIntents(reported,"ya estamos acá",.94),["on_scene"]);
 });

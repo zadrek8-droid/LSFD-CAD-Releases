@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "b73fae4b8f95d6b5d70cfbc0e6d2c195aa545727",
+  "sourceCommit": "7a936c80c131f4620066fcd4eef422496bf286ea",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -128,6 +128,7 @@
     "docs/release-v1.4.md",
     "docs/release-v1.5.0.md",
     "docs/release-v1.5.1.md",
+    "docs/release-v1.6.0.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -197,10 +198,13 @@
     "server/migrations/003.sql",
     "server/package-lock.json",
     "server/package.json",
+    "server/scripts/eval-iri.js",
     "server/src/apparatus-sync.js",
     "server/src/apparatus.js",
     "server/src/connections.js",
     "server/src/domain.js",
+    "server/src/iri-cloud.js",
+    "server/src/iri-decisions.js",
     "server/src/iri.js",
     "server/src/member-pass.ts",
     "server/src/member-public.ts",

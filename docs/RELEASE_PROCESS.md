@@ -1,6 +1,6 @@
 # Publicación
 
-La estable es **v1.0.5.7**. El archivo `LSFD-CAD-V1.0.5.7.7z` tiene SHA-256 `159e26e1cebb161f0cdd5de127ef2d91ca58b65250b88019b73554e78e280d76`. El binario y los recursos se conservan en esa release. [Descarga estable](https://github.com/zadrek8-droid/LSFD-CAD-Releases/releases/tag/v1.0.5.7).
+El binario y los recursos autorizados se conservan en la release correspondiente. [Última descarga estable](https://github.com/zadrek8-droid/LSFD-CAD-Releases/releases/latest)
 
 1. Compila el ASI x86 y ejecuta las verificaciones pertinentes desde un checkout limpio.
 2. Genera el modloader con `scripts/package-modloader.ps1` y los insumos autorizados. Verifica presencia del ASI y recursos. La variante privada queda en la distribución interna.

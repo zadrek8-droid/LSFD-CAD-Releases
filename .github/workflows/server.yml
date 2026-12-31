@@ -8,7 +8,6 @@ on:
       - client/version.h
       - server/**
       - shared/radio/**
-      - deploy/iri/**
       - Dockerfile
       - .dockerignore
       - .github/workflows/server.yml
@@ -17,7 +16,6 @@ on:
       - client/version.h
       - server/**
       - shared/radio/**
-      - deploy/iri/**
       - Dockerfile
       - .dockerignore
       - .github/workflows/server.yml
@@ -48,14 +46,3 @@ jobs:
           context: .
           push: false
           tags: lsfd-cad:ci
-      - name: Validate IRI Compose
-        run: docker compose -f deploy/iri/compose.yml config --quiet
-        working-directory: .
-        env:
-          IRI_API_KEY: ci-placeholder
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deploy/iri/Dockerfile
-          push: false
-          tags: lsfd-iri:ci
