@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "4ff4559352a590c969f1abf65cf778eb320a336d",
+  "sourceCommit": "b73fae4b8f95d6b5d70cfbc0e6d2c195aa545727",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -127,6 +127,7 @@
     "docs/release-v1.4.3.md",
     "docs/release-v1.4.md",
     "docs/release-v1.5.0.md",
+    "docs/release-v1.5.1.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -142,6 +143,7 @@
     "scripts/vehicle/apparatus/controls_407.json",
     "scripts/vehicle/apparatus/export_led_407.py",
     "scripts/vehicle/apparatus/export_outriggers_544.py",
+    "scripts/vehicle/apparatus/fix_tractor_shutters_544.py",
     "scripts/vehicle/apparatus/groups.py",
     "scripts/vehicle/apparatus/islands.py",
     "scripts/vehicle/apparatus/led_mesh_407.py",

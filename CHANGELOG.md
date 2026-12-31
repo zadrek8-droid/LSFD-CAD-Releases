@@ -1,3 +1,7 @@
+## LSFD CAD V1.5.1
+
+- Fija al chasis delantero las cortinas de los compartimentos del tractor del Firetruck LA. Las cortinas del remolque siguen al pivote. [Instalación y verificación](docs/release-v1.5.1.md)
+
 ## LSFD CAD V1.5
 
 - Añade conducción articulada visual al Firetruck LA 544, con modo estándar inicial y selector por vehículo.
