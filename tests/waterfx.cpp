@@ -145,8 +145,8 @@ static void audioLifecycle(){
 static void serverHoseIdentity(){
   using namespace serverHose;
   BYTE entities[4]{};
-  Mount accessory{2,12345,6,{.1f},entities,entities+1,true};
-  Mount dynamic{20,8670,0,{.2f},entities+2,entities+3,true};
+  Mount accessory{2,12345,6,{.1f},entities,entities+1,true,true};
+  Mount dynamic{20,8670,0,{.2f},entities+2,entities+3,true,true};
   assert(isCommand("/MANGUERA")&&isCommand("/manguera arg"));
   assert(!isCommand("/mangueras")&&!isCommand("manguera"));
   assert(identify({accessory},{accessory},{accessory},{}).same(accessory));
@@ -160,6 +160,18 @@ static void serverHoseIdentity(){
   auto changed=accessory;
   changed.transform[0]+=.1f;
   assert(!has({accessory},changed));
+  auto recreated=accessory;
+  recreated.wrapper=entities+2;
+  recreated.entity=entities+3;
+  assert(recreated.same(accessory)&&serverHose::changed(recreated,accessory));
+  assert(identify({accessory,recreated},{accessory},{recreated},{}).entity==recreated.entity);
+  auto reused=dynamic;
+  reused.linked=false;
+  assert(!reused.same(dynamic)&&!eligible(reused)&&eligible(dynamic));
+  assert(identify({dynamic},{dynamic},{reused},{}).entity==nullptr);
+  auto remote=dynamic;
+  remote.linked=false;
+  assert(!identify({remote},{remote},{remote},{}).entity);
   puts("Server hose command, attachment changes, ambiguity and learned match OK");
 }
 

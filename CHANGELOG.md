@@ -1,3 +1,7 @@
+## LSFD CAD V1.8.1
+
+- Agrupa recreaciones de la misma manguera y registra cinco segundos de diagnóstico por comando. [Notas](docs/release-v1.8.1.md).
+
 ## LSFD CAD V1.8.0
 
 - WaterFX detecta automáticamente la manguera vinculada mediante /manguera y sustituye su render local cuando identifica un candidato único. [Notas](docs/release-v1.8.0.md).

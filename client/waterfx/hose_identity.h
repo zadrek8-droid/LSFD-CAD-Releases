@@ -6,16 +6,31 @@ struct Mount {
   int slot=-1, model=0, bone=0;
   std::array<float,9> transform{};
   BYTE *wrapper=nullptr, *entity=nullptr;
-  bool hand=false;
+  bool hand=false,linked=false,visible=true;
+  int gameModel=0;
+  BYTE *parent=nullptr;
+  Point position{};
+  bool positioned=false;
 
   ConfigJson profile() const {
     return {{"dynamic",slot>=10},{"model",model},{"bone",bone},{"transform",transform}};
   }
   bool same(const Mount &other) const {
-    return slot==other.slot && wrapper==other.wrapper && entity==other.entity &&
+    return slot==other.slot && linked==other.linked &&
            model==other.model && bone==other.bone && transform==other.transform;
   }
 };
+
+inline bool changed(const Mount &a,const Mount &b){
+  return !a.same(b)||a.wrapper!=b.wrapper||a.entity!=b.entity||
+    a.gameModel!=b.gameModel||a.parent!=b.parent||a.visible!=b.visible||
+    a.positioned!=b.positioned||
+    (!a.linked&&a.positioned&&b.positioned&&len(a.position-b.position)>.2f);
+}
+
+inline bool eligible(const Mount &mount){
+  return mount.entity&&mount.visible&&mount.linked&&mount.hand;
+}
 
 inline bool has(const std::vector<Mount> &set,const Mount &mount){
   return std::any_of(set.begin(),set.end(),[&](const Mount &entry){return entry.same(mount);});
@@ -27,17 +42,26 @@ inline bool isCommand(const char *line){
     (line[sizeof(name)-1]=='\0'||line[sizeof(name)-1]==' '||line[sizeof(name)-1]=='\t');
 }
 
+inline bool sameVisibleMount(const std::vector<Mount> &set,const Mount &mount){
+  return std::any_of(set.begin(),set.end(),[&](const Mount &entry){
+    return eligible(entry)&&entry.same(mount);
+  });
+}
+
 inline Mount identify(const std::vector<Mount> &seen,const std::vector<Mount> &previous,
                       const std::vector<Mount> &after,const ConfigJson &learned){
-  if(seen.size()==1&&has(after,seen.front())&&has(previous,seen.front()))
-    return seen.front();
-  if(learned.is_null())return {};
-  Mount match;
-  for(const auto &mount:seen){
-    if(!has(after,mount)||!has(previous,mount)||mount.profile()!=learned)continue;
-    if(match.entity)return {};
-    match=mount;
+  Mount match,known;
+  unsigned matches=0,knownMatches=0;
+  for(const auto &live:after){
+    if(!eligible(live)||!has(seen,live)||!sameVisibleMount(previous,live))continue;
+    match=live;
+    ++matches;
+    if(live.profile()==learned){
+      known=live;
+      ++knownMatches;
+    }
   }
-  return match;
+  if(matches==1)return match;
+  return knownMatches==1?known:Mount{};
 }
 }

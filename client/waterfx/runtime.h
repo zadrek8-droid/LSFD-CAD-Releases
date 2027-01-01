@@ -504,7 +504,7 @@ inline void update(){
     !reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false);
   serverHose::tick(f,valid?session:nullptr,ped,clump,
     configPath().empty()?configPath():configPath()/"server-hoses.json");
-  const bool autoAvailable=serverHose::selected.entity&&pedRenderHook;
+  const bool autoAvailable=serverHose::selected.entity&&pedRenderHook&&serverHose::renderHook;
   if(equipped && (!valid || session!=sessionOwner || ped!=pedOwner ||
      clump!=clumpOwner || (automaticEquip&&!autoAvailable)))stop();
   const bool manual=toggle.exchange(false);
@@ -515,7 +515,8 @@ inline void update(){
     pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;
     automaticEquip=!manual;
     animationStarts=movementTransitions=0;
-    cadlog::event(cadlog::Level::Info,"WaterFX",automaticEquip?"Server replacement armed":"Test nozzle equipped");
+    if(automaticEquip)serverHose::log("Activation armed; waiting for model and render callbacks");
+    else cadlog::event(cadlog::Level::Info,"WaterFX","Test nozzle equipped");
   }
   static ULONGLONG nextGpuRetry=0;
   const bool ready=deviceReady();
@@ -529,6 +530,11 @@ inline void update(){
       gpu.reset();
     }else nextGpuRetry=0;
   }
+  if(automaticEquip&&serverHose::armedAt&&GetTickCount64()-serverHose::armedAt>2500)
+    serverHose::activation(!customNozzle.clump?"nozzle model or local ped render unavailable":
+      !customNozzle.submissions?"nozzle never submitted":
+      !serverHose::hidden?"nozzle rendered; original object render callback not observed":
+      "nozzle rendered and original suppressed");
   if(!automaticEquip||customNozzle.clump)maintainAnim(GetTickCount64());
   bool allowed=controls();
   updateFlowInput(allowed && ready);
@@ -580,8 +586,11 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   renderPed(ped);
   if(!equipped||ped!=pedOwner||field<BYTE*>(ped,0x18)!=clumpOwner||
      !(field<float>(ped,0x540)>0)||(ped[0x46D]&1))return;
-  lastModelPass=GetTickCount64();
-  if(automaticEquip&&(!serverHose::enabled||!serverHose::current(serverHose::selected)))return;
+  if(automaticEquip){
+    serverHose::renderTarget=serverHose::currentEntity();
+    if(!serverHose::enabled||!serverHose::renderTarget)return;
+  }
+  if(!automaticEquip)lastModelPass=GetTickCount64();
   const int test=!automaticEquip&&attachmentDiagnostics?attachmentTest:3;
   Frame bone{};
   boneValid=readHand(bone);
@@ -613,9 +622,12 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
     const bool ok=asset.load(root+"Resources/WaterFX/",test==0);
     cadlog::event(ok?cadlog::Level::Info:cadlog::Level::Warning,"WaterFX",
       ok?"RenderWare nozzle loaded: "+asset.path:asset.error+" | "+asset.path);
+    if(automaticEquip&&!ok)serverHose::activation("nozzle load failed | "+asset.error);
   }
   const bool first=asset.submissions==0;
+  const auto submissions=asset.submissions;
   asset.submit(model);
+  if(automaticEquip&&asset.submissions!=submissions)lastModelPass=GetTickCount64();
   if(first&&asset.submissions)
     cadlog::event(cadlog::Level::Info,"WaterFX","First nozzle submission | "+asset.path);
 }
@@ -683,14 +695,15 @@ inline void __cdecl world(){
 inline void (__thiscall *renderObject)(BYTE *);
 inline void __fastcall renderObjectWithReplacement(BYTE *object,void *){
   if(automaticEquip&&serverHose::enabled&&!deviceLost&&
-     object==serverHose::selected.entity&&customNozzle.submissions&&
+     object==serverHose::renderTarget&&customNozzle.submissions&&
      lastModelPass&&GetTickCount64()-lastModelPass<150&&
-     serverHose::current(serverHose::selected)&&findPed()==pedOwner&&
+     serverHose::currentEntity()==object&&findPed()==pedOwner&&
      field<float>(pedOwner,0x540)>0&&!(pedOwner[0x46D]&1)&&
      !reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false)){
     if(!serverHose::hidden){
       serverHose::hidden=true;
       serverHose::log("Original hose render replaced locally");
+      serverHose::activation("nozzle rendered and original suppressed");
     }
     return;
   }
@@ -700,7 +713,7 @@ inline bool install(){
   serverHose::renderHook=MH_CreateHook(reinterpret_cast<void*>(0x59F180),
     reinterpret_cast<void*>(renderObjectWithReplacement),reinterpret_cast<void**>(&renderObject))==MH_OK;
   if(!serverHose::renderHook)
-    cadlog::event(cadlog::Level::Warning,"WaterFX hose","Object render hook unavailable");
+    cadlog::event(cadlog::Level::Warning,"WATERFX_SERVER_HOSE","Object render hook unavailable");
   pedRenderHook=MH_CreateHook(reinterpret_cast<void*>(0x5E7680),
                      reinterpret_cast<void*>(renderPedWithNozzle),reinterpret_cast<void**>(&renderPed))==MH_OK;
   if(!pedRenderHook)cadlog::event(cadlog::Level::Warning,"WaterFX","Ped render hook unavailable");

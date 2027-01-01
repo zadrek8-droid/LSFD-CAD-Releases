@@ -17,7 +17,7 @@ inline bool pools(BYTE *session,BYTE *gamePed,Pools &result){
     SampFocus::read(all+0x14,result.objects)&&result.objects;
 }
 inline bool readMount(const Pools &p,BYTE *gamePed,int slot,Mount &out,
-                      BYTE *object=nullptr){
+                      BYTE *object=nullptr,bool diagnostics=false){
   out.slot=slot;
   if(slot<10){
     struct Accessory {int model,bone;std::array<float,9> transform;};
@@ -25,12 +25,12 @@ inline bool readMount(const Pools &p,BYTE *gamePed,int slot,Mount &out,
     int active=0;
     if(!SampFocus::read(p.ped+0x4c+slot*4,active)||active!=1||
        !SampFocus::read(p.ped+0x74+slot*0x34,a)||
-       !SampFocus::read(p.ped+0x27c+slot*4,out.wrapper)||!out.wrapper||
-       !SampFocus::read(out.wrapper+0x40,out.entity)||!out.entity)return false;
+       !SampFocus::read(p.ped+0x27c+slot*4,out.wrapper))return false;
     out.model=a.model;
     out.bone=a.bone;
     out.transform=a.transform;
     out.hand=a.bone==5||a.bone==6;
+    out.linked=true;
   }else{
     const int index=slot-10;
     if(!object){
@@ -39,34 +39,55 @@ inline bool readMount(const Pools &p,BYTE *gamePed,int slot,Mount &out,
          !SampFocus::read(p.objects+0x20d4+index*4,object)||!object)return false;
     }
     out.wrapper=object;
-    BYTE *attached=nullptr;
-    std::array<float,3> offset{};
-    std::array<float,4> rotation{};
-    if(!SampFocus::read(object+0x40,out.entity)||!out.entity||
-       !SampFocus::read(out.entity+0xfc,attached)||attached!=gamePed||
-       !SampFocus::read(object+0x4e,out.model)||
-       !SampFocus::read(out.entity+0x100,offset)||
-       !SampFocus::read(out.entity+0x118,rotation))return false;
-    std::copy(offset.begin(),offset.end(),out.transform.begin());
-    std::copy(rotation.begin(),rotation.end(),out.transform.begin()+3);
+    if(!SampFocus::read(object+0x4e,out.model))return false;
+  }
+  if(out.wrapper)SampFocus::read(out.wrapper+0x40,out.entity);
+  if(out.entity){
+    short model=0;
+    BYTE flags=0;
+    if(SampFocus::read(out.entity+0x22,model))out.gameModel=model;
+    if(slot>=10&&SampFocus::read(out.entity+0x1c,flags))out.visible=(flags&0x80)!=0;
+    if(slot>=10){
+      std::array<float,3> offset{};
+      std::array<float,4> rotation{};
+      if(!SampFocus::read(out.entity+0xfc,out.parent))return false;
+      out.linked=out.parent==gamePed;
+      if(out.parent){
+        if(!SampFocus::read(out.entity+0x100,offset)||
+           !SampFocus::read(out.entity+0x118,rotation))return false;
+        std::copy(offset.begin(),offset.end(),out.transform.begin());
+        std::copy(rotation.begin(),rotation.end(),out.transform.begin()+3);
+      }
+    }
+    if(diagnostics){
+      BYTE *matrix=nullptr;
+      Frame frame{};
+      out.positioned=SampFocus::read(out.entity+0x14,matrix)&&matrix&&
+        SampFocus::read(matrix,frame)&&std::isfinite(len(frame.pos));
+      if(out.positioned){
+        out.position=frame.pos;
+        if(slot>=10&&!out.parent)
+          out.transform={frame.x.x,frame.x.y,frame.x.z,frame.y.x,frame.y.y,frame.y.z,
+                         frame.z.x,frame.z.y,frame.z.z};
+      }
+    }
   }
   return std::all_of(out.transform.begin(),out.transform.end(),
                      [](float n){return std::isfinite(n);});
 }
-inline bool atHand(BYTE *entity,BYTE *clump){
-  BYTE *matrix=nullptr;
-  Point position{};
-  if(!SampFocus::read(entity+0x14,matrix)||!matrix||
-     !SampFocus::read(matrix+0x30,position))return false;
+
+inline std::vector<Point> hands(BYTE *clump){
+  std::vector<Point> result;
+  if(!clump)return result;
   auto *hierarchy=rw<void*>(0x734A40,clump);
-  if(!hierarchy)return false;
+  if(!hierarchy)return result;
   auto *matrices=rw<Frame*>(0x7C5120,hierarchy);
-  if(!matrices)return false;
+  if(!matrices)return result;
   for(int tag:{24,34}){
     const int index=rw<int>(0x7C51A0,hierarchy,tag);
-    if(index>=0&&index<128&&len(position-matrices[index].pos)<.50f)return true;
+    if(index>=0&&index<128)result.push_back(matrices[index].pos);
   }
-  return false;
+  return result;
 }
 
 inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result){
@@ -75,17 +96,18 @@ inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &re
     BYTE *objects[objectCount];
   } slots{};
   if(!SampFocus::read(p.objects+4,slots))return false;
+  const auto handPositions=hands(clump);
   for(int i=0;i<10;++i){
     Mount mount;
-    if(readMount(p,ped,i,mount))result.push_back(mount);
+    if(readMount(p,ped,i,mount,nullptr,true))result.push_back(mount);
   }
   for(unsigned i=0;i<objectCount;++i){
     if(!slots.active[i]||!slots.objects[i])continue;
     Mount mount;
-    if(readMount(p,ped,int(i)+10,mount,slots.objects[i])){
-      mount.hand=atHand(mount.entity,clump);
-      result.push_back(mount);
-    }
+    if(!readMount(p,ped,int(i)+10,mount,slots.objects[i],true))continue;
+    mount.hand=mount.positioned&&std::any_of(handPositions.begin(),handPositions.end(),
+      [&](Point hand){return len(mount.position-hand)<.50f;});
+    result.push_back(mount);
   }
   return true;
 }
@@ -98,11 +120,107 @@ inline std::vector<Mount> before,seen,previous;
 inline Mount selected;
 inline ULONGLONG until=0,nextSample=0,withdrawUntil=0;
 inline bool withdrawal=false,hidden=false;
+inline BYTE *renderTarget=nullptr;
+inline ULONGLONG missingSince=0,armedAt=0;
+inline unsigned diagnosticLines=0,omittedLines=0;
+inline ConfigJson lastAnimations;
+inline bool activationReported=false;
 inline ULONGLONG nextObserverAttempt=0;
 inline void log(const std::string &message){
-  cadlog::event(cadlog::Level::Info,"WaterFX hose",message);
+  cadlog::event(cadlog::Level::Info,"WATERFX_SERVER_HOSE",message);
 }
+inline bool reserveDetail(){
+  if(diagnosticLines<96){++diagnosticLines;return true;}
+  ++omittedLines;
+  return false;
+}
+inline void detail(const std::string &message){
+  if(reserveDetail())log(message);
+}
+
+inline int baseModel(int model){
+  if(model>=0||!module)return model;
+  // DL model registry used by RVA 0xCCC0 and 0xCE90.
+  BYTE *registry=nullptr,*entries=nullptr;
+  unsigned count=0;
+  if(!SampFocus::read(module+0x2aca28,registry)||!registry||
+     !SampFocus::read(registry,entries)||!entries||
+     !SampFocus::read(registry+4,count)||count>65536)return 0;
+  for(unsigned i=0;i<count;++i){
+    BYTE *entry=nullptr,type=0;
+    int custom=0,base=0;
+    if(SampFocus::read(entries+i*sizeof(BYTE*),entry)&&entry&&
+       SampFocus::read(entry+0x10,custom)&&custom==model&&
+       SampFocus::read(entry+7,type)&&type==2&&SampFocus::read(entry+0xc,base))return base;
+  }
+  return 0;
+}
+inline std::string describe(const Mount &mount){
+  auto data=mount.profile();
+  data["slot"]=mount.slot<10?mount.slot:mount.slot-10;
+  data["base_model"]=baseModel(mount.model);
+  data["custom_model"]=mount.model<0?ConfigJson(mount.model):ConfigJson();
+  data["game_model"]=mount.gameModel;
+  data["linked_local"]=mount.linked;
+  data["linked_other"]=mount.parent&&!mount.linked;
+  data["near_hand"]=mount.hand;
+  data["visible"]=mount.visible;
+  if(mount.positioned) data["position"]={mount.position.x,mount.position.y,mount.position.z};
+  return data.dump();
+}
+
+inline void detailMount(const std::string &label,const Mount &mount){
+  if(reserveDetail())log(label+describe(mount));
+}
+
+inline ConfigJson animations(BYTE *ownerClump){
+  std::set<std::array<int,3>> active;
+  if(!ownerClump)return active;
+  auto *item=rw<BYTE*>(0x4D15E0,ownerClump);
+  for(unsigned i=0;item&&i<128;i++,item=rw<BYTE*>(0x4D6AB0,item)){
+    unsigned short group=0;
+    short id=0;
+    BYTE *hierarchy=nullptr;
+    int hash=0;
+    if(SampFocus::read(item+0xe,group)&&SampFocus::read(item+0x2c,id)&&
+       SampFocus::read(item+0x14,hierarchy)&&hierarchy&&SampFocus::read(hierarchy,hash))
+      active.insert({group,id,hash});
+  }
+  return active;
+}
+
+inline void logSnapshot(const char *stage,const std::vector<Mount> &objects){
+  log(std::string(stage)+" snapshot | slots occupied="+std::to_string(objects.size()));
+  for(const auto &mount:objects)
+    if(mount.linked||mount.hand)detailMount(std::string(stage)+" ",mount);
+}
+
+inline void logChanges(const std::vector<Mount> &after){
+  size_t i=0,j=0;
+  while(i<previous.size()||j<after.size()){
+    if(j==after.size()||(i<previous.size()&&previous[i].slot<after[j].slot)){
+      detailMount("Removed ",previous[i++]);
+    }else if(i==previous.size()||after[j].slot<previous[i].slot){
+      detailMount("Created ",after[j++]);
+    }else{
+      if(changed(previous[i],after[j])){
+        const char *event=previous[i].entity!=after[j].entity||
+          previous[i].wrapper!=after[j].wrapper?"Recreated ":"Modified ";
+        detailMount(event,after[j]);
+      }
+      ++i;++j;
+    }
+  }
+}
+
+inline void activation(const std::string &message){
+  if(activationReported)return;
+  activationReported=true;
+  log("Activation | "+message);
+}
+
 inline void reset(){
+  if(until)log("Observation cancelled by session, character or option change");
   if(selected.entity)log("Replacement ended on state change");
   module=session=ped=clump=nullptr;
   scope.clear();
@@ -110,29 +228,41 @@ inline void reset(){
   before.clear();seen.clear();previous.clear();
   until=nextSample=withdrawUntil=0;
   withdrawal=hidden=false;
+  renderTarget=nullptr;
+  missingSince=armedAt=0;
+  activationReported=false;
 }
 inline void (__thiscall *send)(void *,const char *);
 inline void capture(){
   SampFocus f;
   BYTE *live=nullptr;
   int state=0;
+  log("Outgoing /manguera observed before forwarding");
   if(!f.identify()||!SampFocus::read(f.base+0x2aca24,live)||live!=session||
-     !SampFocus::read(live+0x3cd,state)||state!=5)return;
+     !SampFocus::read(live+0x3cd,state)||state!=5){
+    log("Before snapshot skipped: session changed before send");
+    return;
+  }
+  if(until)log("Previous observation superseded by another /manguera");
+  diagnosticLines=omittedLines=0;
   Pools p;
   std::vector<Mount> baseline;
   if(!pools(session,ped,p)||!snapshot(p,ped,clump,baseline)){
     until=withdrawUntil=0;
     withdrawal=false;
+    log("Before snapshot unavailable");
     return;
   }
   const auto now=GetTickCount64();
   withdrawal=selected.entity&&has(baseline,selected);
-  withdrawUntil=withdrawal?now+2200:0;
-  until=withdrawal?0:now+2200;
+  withdrawUntil=withdrawal?now+5000:0;
+  until=now+5000;
   nextSample=now;
   before=std::move(baseline);
-  seen.clear();previous.clear();
-  log("Observed /manguera before send | linked objects="+std::to_string(before.size()));
+  seen.clear();previous=before;
+  logSnapshot("Before",before);
+  lastAnimations=animations(clump);
+  log("Before animations [group,id,hash] "+lastAnimations.dump());
 }
 inline void __fastcall observe(void *input,void *,const char *line){
   if(GetCurrentThreadId()==gameThread&&enabled&&session&&isCommand(line)){
@@ -140,6 +270,7 @@ inline void __fastcall observe(void *input,void *,const char *line){
     catch(const std::exception &){
       until=withdrawUntil=0;
       withdrawal=false;
+      log("Capture failed before forwarding");
     }
   }
   send(input,line);
@@ -162,7 +293,11 @@ inline bool current(const Mount &mount,Mount &live){
   Pools p;
   return mount.entity&&module&&SampFocus::read(module+0x2aca24,net)&&net==session&&
     SampFocus::read(net+0x3cd,state)&&state==5&&pools(session,ped,p)&&
-    readMount(p,ped,mount.slot,live)&&live.same(mount);
+    readMount(p,ped,mount.slot,live)&&live.entity&&live.visible&&live.same(mount);
+}
+inline BYTE *currentEntity(){
+  Mount live;
+  return current(selected,live)?live.entity:nullptr;
 }
 inline bool current(const Mount &mount){
   Mount live;
@@ -170,7 +305,7 @@ inline bool current(const Mount &mount){
 }
 inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
                  const std::filesystem::path &cache){
-  if(!enabled||!renderHook||!net||!owner||!ownerClump){reset();return;}
+  if(!enabled||!net||!owner||!ownerClump){reset();return;}
   const auto now=GetTickCount64();
   if(session!=net||ped!=owner||clump!=ownerClump){
     reset();
@@ -185,45 +320,82 @@ inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
     module=f.base;session=net;ped=owner;clump=ownerClump;
     gameThread=GetCurrentThreadId();
   }
-  Mount live;
-  if(selected.entity&&!current(selected,live)){
-    if(withdrawal&&now<=withdrawUntil&&live.wrapper!=selected.wrapper){
-      const auto signature=selected.profile();
-      if(!learned.contains(scope)||learned[scope]!=signature){
-        learned[scope]=signature;
-        if(const auto error=writeConfig(cache,learned))
-          log("Could not save learned profile | Win32 "+std::to_string(error));
-        else log("Learned profile from correlated equip and removal");
+  if(selected.entity){
+    renderTarget=currentEntity();
+    if(renderTarget)missingSince=0;
+    else if(!missingSince)missingSince=now;
+    if(missingSince&&now-missingSince>=600){
+      if(withdrawal&&now<=withdrawUntil){
+        const auto signature=selected.profile();
+        if(!learned.contains(scope)||learned[scope]!=signature){
+          learned[scope]=signature;
+          if(const auto error=writeConfig(cache,learned))
+            log("Could not save learned profile | Win32 "+std::to_string(error));
+          else log("Learned profile from correlated equip and removal");
+        }
       }
+      log("Selected hose absent or changed for 600 ms; restoring original render");
+      selected={};
+      hidden=false;
+      missingSince=armedAt=0;
+      activationReported=false;
     }
-    log("Server hose changed or was removed");
-    selected={};
-    withdrawal=hidden=false;
   }
   if(!until||now<nextSample)return;
-  if(now>until+300){
+  if(now>until+500){
     until=0;
-    log("Detection expired while game updates were suspended");
+    log("Observation expired while game updates were suspended");
     return;
   }
-  nextSample=now+75;
+  nextSample=now+100;
   Pools p;
   std::vector<Mount> after;
   if(!pools(session,ped,p)||!snapshot(p,ped,clump,after)){
     until=0;
-    log("Detection cancelled because the object snapshot is unavailable");
+    log("Observation ended because the object snapshot is unavailable");
     return;
   }
+  logChanges(after);
+  const auto activeAnimations=animations(clump);
+  if(activeAnimations!=lastAnimations){
+    detail("Animations changed [group,id,hash] "+activeAnimations.dump());
+    lastAnimations=activeAnimations;
+  }
   for(const auto &mount:after){
-    if(!mount.hand||has(before,mount)||has(seen,mount))continue;
+    if(!eligible(mount)||
+       std::any_of(before.begin(),before.end(),[&](const Mount &old){
+         return old.entity&&old.visible&&old.same(mount);
+       })||has(seen,mount))continue;
     seen.push_back(mount);
-    log("Candidate slot="+std::to_string(mount.slot)+" "+mount.profile().dump());
+    detailMount("Candidate | new or changed visible hand-linked mount | ",mount);
   }
   if(now<until){previous=std::move(after);return;}
   until=0;
-  const auto profile=learned.find(scope);
-  selected=identify(seen,previous,after,profile==learned.end()?ConfigJson{}:*profile);
-  if(selected.entity)log("Identified server hose | "+selected.profile().dump());
-  else log("Detection finished without a unique match | candidates="+std::to_string(seen.size()));
+  logSnapshot("After",after);
+  log("After animations [group,id,hash] "+lastAnimations.dump());
+  if(!selected.entity&&!withdrawal){
+    const auto profile=learned.find(scope);
+    selected=identify(seen,previous,after,profile==learned.end()?ConfigJson{}:*profile);
+    for(const auto &mount:seen){
+      const char *reason=selected.entity&&selected.same(mount)?"accepted":
+        sameVisibleMount(after,mount)&&sameVisibleMount(previous,mount)?
+          "discarded: competing live candidate":"discarded: absent, hidden or unstable at window end";
+      detailMount(std::string("Candidate ")+reason+" | ",mount);
+    }
+    for(const auto &mount:after){
+      if(has(seen,mount)||(!mount.linked&&!mount.hand))continue;
+      const char *reason=!mount.linked?"not linked to the local character":
+        !mount.hand?"no hand association":!mount.visible?"not visible":"already present or not streamed";
+      detailMount(std::string("Excluded | ")+reason+" | ",mount);
+    }
+    if(selected.entity){
+      renderTarget=selected.entity;
+      armedAt=now;
+      log("Identification accepted | "+describe(selected));
+      if(!renderHook)activation("object render hook unavailable");
+    }else log("Identification ended without an unambiguous live mount | candidates="+std::to_string(seen.size()));
+  }else log(withdrawal?"Withdrawal observation complete":"Existing replacement retained");
+  if(omittedLines) log("Diagnostic detail limit reached; omitted "+std::to_string(omittedLines)+" entries");
+  withdrawal=false;
 }
 }
