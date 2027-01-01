@@ -4,6 +4,25 @@ namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
 inline Settings settings;
+inline float aimSensitivity=.18f;
+inline float aimYaw=0,aimPitch=0,targetYaw=0,targetPitch=0;
+inline bool aiming=false;
+inline ULONGLONG hudStart=0,hudLast=0;
+inline float hudInitial=0;
+inline bool controls();
+inline float hudAlpha(ULONGLONG now){
+  if(!hudStart)return 0;
+  auto fadeStart=std::max(hudStart+80,hudLast+200);
+  float t=now<fadeStart?sat(float(now-hudStart)/80):1-sat(float(now-fadeStart)/200);
+  const float eased=t*t*(3-2*t);
+  return now<fadeStart?mix(hudInitial,1,eased):eased;
+}
+inline Point aimDirection(Point forward){
+  const Point right=unit(cross(forward,std::abs(forward.z)>.999f?Point{0,1,0}:Point{0,0,1}));
+  const Point up=cross(right,forward);
+  const float yaw=aimYaw*tau/360,pitch=aimPitch*tau/360;
+  return unit((forward*std::cos(yaw)+right*std::sin(yaw))*std::cos(pitch)+up*std::sin(pitch));
+}
 inline bool equipped=false,firing=false,worldReady=false,loaded=false;
 inline std::atomic_bool toggle{false};
 inline std::atomic_int wheel{0};
@@ -122,11 +141,12 @@ inline void readSettings(){
     for(auto &c:sliders)tmp.*c.value=std::clamp(data.value(c.name,tmp.*c.value),c.lo,c.hi);
     tmp.quality=std::clamp(data.value("quality",2),0,3);
     tmp.budget=std::clamp(data.value("budget",limits[tmp.quality]),128,8192);
+    aimSensitivity=std::clamp(data.value("aimSensitivity",.18f),.03f,.8f);
     settings=tmp;
   }catch(const J::exception &){message="Invalid waterfx.json. Defaults loaded.";}
 }
 inline void saveSettings(){
-  J data={{"quality",settings.quality},{"budget",settings.budget}};
+  J data={{"quality",settings.quality},{"budget",settings.budget},{"aimSensitivity",aimSensitivity}};
   for(auto &c:sliders)data[c.name]=settings.*c.value;
   std::string path=root+"waterfx.json",tmp=path+".new";
   std::ofstream file(tmp);
@@ -152,7 +172,7 @@ inline void studio(){
   readSettings();
   I::PushID("WaterFX");
   I::TextColored(mint,"Local nozzle   /   %s",equipped?"EQUIPPED":"OFF");
-  I::TextWrapped("/waterfx   |   LMB: spray   |   Alt + wheel: spread   |   Alt + MMB: straight");
+  I::TextWrapped("/waterfx   |   LMB: spray   |   Left Alt + mouse: aim   |   Alt + wheel: spread   |   Alt + MMB: straight");
   if(I::CollapsingHeader("Attachment Settings")){
     I::TextWrapped("Equip /waterfx and move the CAD window aside to preview the right-hand mount.");
     mountControl("Position X",attachment.offset.x,-2,2);
@@ -177,7 +197,8 @@ inline void studio(){
   for(auto &c:sliders)I::SliderFloat(c.name,&(settings.*c.value),c.lo,c.hi,
        c.hi<.1f?"%.3f":"%.2f",ImGuiSliderFlags_AlwaysClamp);
   I::SliderInt("Max particles",&settings.budget,128,8192,"%d",ImGuiSliderFlags_AlwaysClamp);
-  if(I::Button("Restore defaults"))settings={};
+  I::SliderFloat("Aim sensitivity",&aimSensitivity,.03f,.8f,"%.3f deg/count");
+  if(I::Button("Restore defaults")){settings={};aimSensitivity=.18f;}
   I::SameLine();if(I::Button("Save JSON"))saveSettings();
   if(!message.empty())I::TextWrapped("%s",message.c_str());
   if(!I::CollapsingHeader("WaterFX Diagnostics")){I::PopID();return;}
@@ -202,7 +223,12 @@ inline void studio(){
   I::PopID();
 }
 inline void hud(){
-  if(!equipped||opened||safe)return;
+  if(!hudLast || !controls())return;
+  const float alpha=hudAlpha(GetTickCount64());
+  if(alpha<=0)return;
+  const auto color=[alpha](ImU32 rgba){
+    return (rgba&0xffffffu)|(ImU32(float(rgba>>24)*alpha)<<24);
+  };
   char line[96];
   const float spread=flow.active?flow.angle:settings.spread;
   snprintf(line,sizeof line,"%s   %d%%    /    %s",names[nearest(spread)],
@@ -211,21 +237,10 @@ inline void hud(){
   auto dims=I::CalcTextSize(line);
   float x=(box.x-dims.x)*.5f,y=box.y*.885f;
   auto *canvas=I::GetForegroundDrawList();
-  canvas->AddRectFilled({x-15,y-9},{x+dims.x+15,y+dims.y+9},IM_COL32(11,21,34,213),5);
+  canvas->AddRectFilled({x-15,y-9},{x+dims.x+15,y+dims.y+9},color(IM_COL32(11,21,34,213)),5);
   canvas->AddRectFilled({x-14,y+dims.y+6},{x-12+(dims.x+26)*(spread-2)/80,y+dims.y+9},
-                        IM_COL32(84,202,228,255));
-  if(gpu.debug){
-    char stats[192];
-    const auto &p=flow.last;
-    snprintf(stats,sizeof stats,"Emitter (%.2f %.2f %.2f)  Dir (%.2f %.2f %.2f)  %s  %u particles  %u/%u draws  %08lX",
-      p.origin.x,p.origin.y,p.origin.z,p.axis.x,p.axis.y,p.axis.z,flow.active?"FLOW":"OFF",
-      unsigned(flow.pool.size()),gpu.draws,gpu.submissions,(unsigned long)gpu.lastError);
-    auto size=I::CalcTextSize(stats);
-    float left=(box.x-size.x)*.5f,top=y-size.y-22;
-    canvas->AddRectFilled({left-6,top-2},{left+size.x+6,top+size.y+2},IM_COL32(11,21,34,213),4);
-    canvas->AddText({left,top},IM_COL32_WHITE,stats);
-  }
-  canvas->AddText({x,y},firing?IM_COL32(140,226,206,255):IM_COL32(237,244,251,255),line);
+                        color(IM_COL32(84,202,228,255)));
+  canvas->AddText({x,y},firing?color(IM_COL32(140,226,206,255)):color(IM_COL32(237,244,251,255)),line);
 }
 inline bool controls(){
   if(!equipped||safe||opened||!foreground()||lostFocus||radioOwns||radioHeld()||mdtOwns||apparatusOwns||
@@ -241,18 +256,35 @@ inline bool mouse(UINT msg,WPARAM w){
   return true;
 }
 inline void pads(bool after){
-  if(!controls())return;
-  bool alt=GetAsyncKeyState(VK_MENU)<0;
+  const bool allowed=controls();
+  const bool alt=allowed && GetAsyncKeyState(VK_MENU)<0;
+  const bool steer=alt && GetAsyncKeyState(VK_LMENU)<0 &&
+    GetAsyncKeyState(VK_TAB)>=0 && GetAsyncKeyState(VK_CONTROL)>=0;
   static bool middle=false;
   if(!after){
-    bool pressed=GetAsyncKeyState(VK_MBUTTON)<0;
+    const bool pressed=GetAsyncKeyState(VK_MBUTTON)<0;
     if(pressed && !middle && alt)narrow=true;
     middle=pressed;
+    if(allowed)for(int i=0;i<3;i++){
+      auto *mouseState=reinterpret_cast<BYTE*>(0xB73404+20*i);
+      mouseState[0]=0;
+      if(alt){mouseState[2]=mouseState[3]=mouseState[4]=0;field<float>(mouseState,8)=0;}
+    }
+    return;
   }
-  // Only discard the mapped mouse actions. Leave relative X/Y and movement intact.
+  aiming=steer;
+  if(!steer){targetYaw=aimYaw;targetPitch=aimPitch;}
+  if(!allowed)return;
+  // UpdatePads has populated NewMouseControllerState from the device.
+  if(steer){
+    auto *mouseState=reinterpret_cast<BYTE*>(0xB73418);
+    targetYaw=std::clamp(targetYaw+field<float>(mouseState,12)*aimSensitivity,-55.f,55.f);
+    targetPitch=std::clamp(targetPitch+field<float>(mouseState,16)*aimSensitivity,-40.f,40.f);
+  }
   for(int i=0;i<3;i++){
     auto *m=reinterpret_cast<BYTE*>(0xB73404+20*i);
     m[0]=0;
+    if(steer)field<float>(m,12)=field<float>(m,16)=0;
     if(alt){m[2]=m[3]=m[4]=0;field<float>(m,8)=0;}
   }
   if(after){
@@ -300,6 +332,7 @@ inline void stop(){
   movementSince=0;
   renderedHandValid=false;
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
+  aimYaw=aimPitch=targetYaw=targetPitch=0;aiming=false;hudStart=hudLast=0;
   equipped=firing=false;wheel=0;narrow=false;nextAnim=lastDraw=0;
   flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
   boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
@@ -399,7 +432,16 @@ inline void update(){
   maintainAnim(GetTickCount64());
   bool allowed=controls();
   auto delta=wheel.exchange(0);auto straight=narrow.exchange(false);
-  if(allowed)settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
+  if(!allowed)hudStart=hudLast=0;
+  if(allowed && (straight || delta)){
+    const auto now=GetTickCount64();
+    if(!hudLast || now>=hudLast+200){
+      hudInitial=hudAlpha(now);
+      hudStart=now;
+    }
+    hudLast=now;
+    settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
+  }
   firing=allowed && GetAsyncKeyState(VK_LBUTTON)<0;
   attachmentMarkers();
   hud();
@@ -492,7 +534,7 @@ inline void __cdecl world(){
   if(currentHand)bone=renderedHand;
   else if(!readHand(bone)){status("Right hand matrix unavailable");return;}
   Frame hand=attachment.apply(bone);
-  const Pose pose=gpu.emitter(hand);
+  Pose pose=gpu.emitter(hand);
   LARGE_INTEGER now,freq;
   QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
   float dt=lastDraw?float(now.QuadPart-lastDraw)/float(freq.QuadPart):.016f;
@@ -509,6 +551,12 @@ inline void __cdecl world(){
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
   firing=controls() && GetAsyncKeyState(VK_LBUTTON)<0;
+  if(aiming && controls() && GetAsyncKeyState(VK_LMENU)<0){
+    const float blend=1-std::exp(-24*std::clamp(dt,0.f,.1f));
+    aimYaw=mix(aimYaw,targetYaw,blend);
+    aimPitch=mix(aimPitch,targetPitch,blend);
+  }
+  pose.axis=aimDirection(pose.axis);
   flow.tick(settings,pose,firing,dt,lod,collide);
   if(flow.pool.empty() && flow.rings.empty() && !(gpu.debug&&gpu.markers)){
     gpu.draws=gpu.submissions=0;

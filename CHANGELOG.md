@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.6
+
+- Alt izquierdo y raton orientan el chorro. El HUD aparece durante los ajustes de patron. [Notas](docs/release-v1.7.6.md).
+
 ## LSFD CAD V1.7.5
 
 - Attachment Settings incorpora ajustes en vivo, campos numericos y escala uniforme. [Notas](docs/release-v1.7.5.md).

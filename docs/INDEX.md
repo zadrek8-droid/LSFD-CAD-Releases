@@ -1,5 +1,6 @@
 # Documentación técnica
 
+- [V1.7.6 WaterFX Stream Direction & HUD](./release-v1.7.6.md)
 - [V1.7.5 Attachment Settings](./release-v1.7.5.md)
 - [V1.7.4 · WaterFX](./release-v1.7.4.md)
 - [V1.7.3 ? Estabilidad de la postura WaterFX](./release-v1.7.3.md)

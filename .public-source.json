@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "717a93f1479f23cc7897e4d551f55be23a009fe5",
+  "sourceCommit": "2ad0480c7cdd33fb1dd77374d18e1d6f1cd2338a",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -139,6 +139,7 @@
     "docs/release-v1.7.3.md",
     "docs/release-v1.7.4.md",
     "docs/release-v1.7.5.md",
+    "docs/release-v1.7.6.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
