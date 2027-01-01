@@ -12,6 +12,33 @@ inline EquipAction equipAction(bool valid,bool equipped,bool requested){
   if(!requested)return EquipAction::None;
   return equipped?EquipAction::Unequip:EquipAction::Equip;
 }
+struct FlowLock {
+  enum class Notice {None,Locked,Closed};
+  bool down=false,locked=false,blocked=false;
+  uint64_t pressedAt=0;
+  void cancel(bool pressed){
+    down=locked=false;
+    blocked=pressed;
+    pressedAt=0;
+  }
+  Notice sample(bool pressed,bool allowed,bool enabled,uint64_t now,uint64_t delay){
+    if(!allowed){cancel(pressed);return Notice::None;}
+    if(!enabled && locked){cancel(pressed);return Notice::Closed;}
+    if(!pressed){down=blocked=false;return Notice::None;}
+    if(blocked)return Notice::None;
+    if(!down){
+      if(locked){cancel(true);return Notice::Closed;}
+      down=true;
+      pressedAt=now;
+    }
+    if(enabled && !locked && now-pressedAt>=delay){
+      locked=true;
+      return Notice::Locked;
+    }
+    return Notice::None;
+  }
+  bool active() const{return locked || (down && !blocked);}
+};
 constexpr float tau=6.28318530718f;
 struct Point {
   float x=0,y=0,z=0;

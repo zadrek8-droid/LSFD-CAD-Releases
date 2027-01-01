@@ -4,18 +4,24 @@ namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
 inline Settings settings;
+inline LockSettings lockSettings;
+inline FlowLock flowLock;
+inline std::atomic_bool focusInterrupted{false};
+inline ULONGLONG noticeStart=0;
+inline FlowLock::Notice notice=FlowLock::Notice::None;
+inline bool deviceLost=false,recoveryAttempted=false;
 inline float aimSensitivity=.18f;
 inline float aimYaw=0,aimPitch=0,targetYaw=0,targetPitch=0;
 inline bool aiming=false;
 inline ULONGLONG hudStart=0,hudLast=0;
 inline float hudInitial=0;
 inline bool controls();
-inline float hudAlpha(ULONGLONG now){
-  if(!hudStart)return 0;
-  auto fadeStart=std::max(hudStart+80,hudLast+200);
-  float t=now<fadeStart?sat(float(now-hudStart)/80):1-sat(float(now-fadeStart)/200);
+inline float hudAlpha(ULONGLONG now,ULONGLONG start,ULONGLONG last,float initial=0){
+  if(!start)return 0;
+  auto fadeStart=std::max(start+80,last+200);
+  float t=now<fadeStart?sat(float(now-start)/80):1-sat(float(now-fadeStart)/200);
   const float eased=t*t*(3-2*t);
-  return now<fadeStart?mix(hudInitial,1,eased):eased;
+  return now<fadeStart?mix(initial,1,eased):eased;
 }
 inline Point aimDirection(Point forward){
   const Point right=unit(cross(forward,std::abs(forward.z)>.999f?Point{0,1,0}:Point{0,0,1}));
@@ -144,10 +150,10 @@ inline void readSettings(){
   if(!load("waterfx-transform.json",[](const ConfigJson &data){attachment=decodeMount(data);}))
     loadConfig(std::filesystem::path(root)/"Resources/WaterFX/waterfx-transform.defaults.json",
       [](const ConfigJson &data){attachment=decodeMount(data);});
-  load("waterfx.json",[](const ConfigJson &data){decodeStudio(data,settings,aimSensitivity);});
+  load("waterfx.json",[](const ConfigJson &data){decodeStudio(data,settings,aimSensitivity,lockSettings);});
 }
 inline void saveSettings(){
-  saveLocal("waterfx.json",studioJson(settings,aimSensitivity),"Saved waterfx.json");
+  saveLocal("waterfx.json",studioJson(settings,aimSensitivity,lockSettings),"Saved waterfx.json");
 }
 inline void mountControl(const char *label,float &value,float min,float max){
   I::PushID(label);
@@ -193,7 +199,9 @@ inline void studio(){
        c.hi<.1f?"%.3f":"%.2f",ImGuiSliderFlags_AlwaysClamp);
   I::SliderInt("Max particles",&settings.budget,128,8192,"%d",ImGuiSliderFlags_AlwaysClamp);
   I::SliderFloat("Aim sensitivity",&aimSensitivity,.03f,.8f,"%.3f deg/count");
-  if(I::Button("Restore defaults")){settings={};aimSensitivity=.18f;}
+  I::Checkbox("Continuous Flow Lock",&lockSettings.enabled);
+  I::SliderFloat("Activation Time",&lockSettings.seconds,2,10,"%.1f s",ImGuiSliderFlags_AlwaysClamp);
+  if(I::Button("Restore defaults")){settings={};aimSensitivity=.18f;lockSettings={};}
   I::SameLine();if(I::Button("Save JSON"))saveSettings();
   if(!message.empty())I::TextWrapped("%s",message.c_str());
   if(!I::CollapsingHeader("WaterFX Diagnostics")){I::PopID();return;}
@@ -218,22 +226,26 @@ inline void studio(){
   I::PopID();
 }
 inline void hud(){
-  if(!hudLast || !controls())return;
-  const float alpha=hudAlpha(GetTickCount64());
+  if(!controls())return;
+  const auto now=GetTickCount64();
+  const float notification=hudAlpha(now,noticeStart,noticeStart);
+  const float alpha=notification>0?notification:hudAlpha(now,hudStart,hudLast,hudInitial);
   if(alpha<=0)return;
   const auto color=[alpha](ImU32 rgba){
     return (rgba&0xffffffu)|(ImU32(float(rgba>>24)*alpha)<<24);
   };
   char line[96];
   const float spread=flow.active?flow.angle:settings.spread;
-  snprintf(line,sizeof line,"%s   %d%%    /    %s",names[nearest(spread)],
+  if(notification>0)
+    snprintf(line,sizeof line,"%s",notice==FlowLock::Notice::Locked?"FLOW LOCKED":"FLOW CLOSED");
+  else snprintf(line,sizeof line,"%s   %d%%    /    %s",names[nearest(spread)],
      int((spread-2)*1.25f+.5f),firing?"FLOW":"READY");
   auto box=I::GetIO().DisplaySize;
   auto dims=I::CalcTextSize(line);
   float x=(box.x-dims.x)*.5f,y=box.y*.885f;
   auto *canvas=I::GetForegroundDrawList();
   canvas->AddRectFilled({x-15,y-9},{x+dims.x+15,y+dims.y+9},color(IM_COL32(11,21,34,213)),5);
-  canvas->AddRectFilled({x-14,y+dims.y+6},{x-12+(dims.x+26)*(spread-2)/80,y+dims.y+9},
+  if(notification<=0)canvas->AddRectFilled({x-14,y+dims.y+6},{x-12+(dims.x+26)*(spread-2)/80,y+dims.y+9},
                         color(IM_COL32(84,202,228,255)));
   canvas->AddText({x,y},firing?color(IM_COL32(140,226,206,255)):color(IM_COL32(237,244,251,255)),line);
 }
@@ -243,7 +255,67 @@ inline bool controls(){
   SampFocus focus;
   return focus.sample()&&!focus.busy&&focus.mode==0;
 }
+inline void cancelInput(){
+  flowLock.cancel(GetAsyncKeyState(VK_LBUTTON)<0);
+  firing=aiming=false;
+  targetYaw=aimYaw;targetPitch=aimPitch;
+  wheel=0;narrow=false;
+  hudLast=hudStart=noticeStart=0;
+}
+inline void updateFlowInput(bool allowed){
+  if(focusInterrupted.exchange(false))cancelInput();
+  const auto now=GetTickCount64();
+  const auto transition=flowLock.sample(GetAsyncKeyState(VK_LBUTTON)<0,allowed,
+    lockSettings.enabled,now,uint64_t(lockSettings.seconds*1000));
+  if(transition!=FlowLock::Notice::None){notice=transition;noticeStart=now;}
+  firing=allowed && flowLock.active();
+}
+inline void beforeReset(){
+  gpu.releaseDeviceObjects();
+  cancelInput();
+  lastDraw=0;
+  flow.clear();
+  if(!deviceLost && equipped)
+    cadlog::event(cadlog::Level::Info,"WaterFX","DX9 Reset requested");
+  deviceLost=true;recoveryAttempted=false;
+}
+inline void afterReset(HRESULT hr){
+  if(!equipped)return;
+  if(FAILED(hr)){
+    cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 Reset failed: "+std::to_string(hr));
+    return;
+  }
+  recoveryAttempted=false;
+  cadlog::event(cadlog::Level::Info,"WaterFX","DX9 Reset completed");
+}
+inline bool deviceReady(){
+  const HRESULT hr=device->TestCooperativeLevel();
+  if(hr!=D3D_OK){
+    if(!deviceLost){
+      beforeReset();
+      cadlog::event(cadlog::Level::Info,"WaterFX","DX9 device unavailable: "+std::to_string(hr));
+    }
+    return false;
+  }
+  if(deviceLost && gpu.level>=0){
+    if(recoveryAttempted)return false;
+    recoveryAttempted=true;
+    const HRESULT restored=gpu.createDeviceObjects(device);
+    if(FAILED(restored)){
+      cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 recovery failed: "+std::to_string(restored));
+      return false;
+    }
+  }
+  if(deviceLost && gpu.level>=0)
+    cadlog::event(cadlog::Level::Info,"WaterFX","DX9 WaterFX resources restored");
+  deviceLost=false;
+  return true;
+}
 inline bool mouse(UINT msg,WPARAM w){
+  if(msg==WM_KILLFOCUS || (msg==WM_ACTIVATEAPP && !w) || msg==WM_CANCELMODE || msg==WM_DESTROY){
+    focusInterrupted=true;
+    return false;
+  }
   if(!equipped || (msg!=WM_MOUSEWHEEL && msg!=WM_MBUTTONDOWN && msg!=WM_MBUTTONUP) ||
      !(GetKeyState(VK_MENU)&0x8000) || !controls())return false;
   if(msg==WM_MOUSEWHEEL)wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(w));
@@ -251,6 +323,7 @@ inline bool mouse(UINT msg,WPARAM w){
   return true;
 }
 inline void pads(bool after){
+  if(!after && focusInterrupted.exchange(false))cancelInput();
   const bool allowed=controls();
   const bool alt=allowed && GetAsyncKeyState(VK_MENU)<0;
   const bool steer=alt && GetAsyncKeyState(VK_LMENU)<0 &&
@@ -328,7 +401,8 @@ inline void stop(){
   renderedHandValid=false;
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
   aimYaw=aimPitch=targetYaw=targetPitch=0;aiming=false;hudStart=hudLast=0;
-  equipped=firing=false;wheel=0;narrow=false;nextAnim=lastDraw=0;
+  cancelInput();
+  equipped=false;nextAnim=lastDraw=0;
   flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
   boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
 }
@@ -419,8 +493,8 @@ inline void update(){
   }
   if(!equipped)return;
   static ULONGLONG nextGpuRetry=0;
-  if(gpu.level!=settings.quality && GetTickCount64()>=nextGpuRetry &&
-      device->TestCooperativeLevel()==D3D_OK){
+  const bool ready=deviceReady();
+  if(gpu.level!=settings.quality && GetTickCount64()>=nextGpuRetry && ready){
     bool ok=false;
     try{ok=gpu.load(device,root+"Resources/WaterFX/",settings.quality,false);}catch(const std::bad_alloc&){}
     if(!ok){
@@ -432,18 +506,18 @@ inline void update(){
   }
   maintainAnim(GetTickCount64());
   bool allowed=controls();
+  updateFlowInput(allowed && ready);
   auto delta=wheel.exchange(0);auto straight=narrow.exchange(false);
   if(!allowed)hudStart=hudLast=0;
   if(allowed && (straight || delta)){
     const auto now=GetTickCount64();
     if(!hudLast || now>=hudLast+200){
-      hudInitial=hudAlpha(now);
+      hudInitial=hudAlpha(now,hudStart,hudLast,hudInitial);
       hudStart=now;
     }
     hudLast=now;
     settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
   }
-  firing=allowed && GetAsyncKeyState(VK_LBUTTON)<0;
   attachmentMarkers();
   hud();
 }
@@ -522,7 +596,7 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
 inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
-  if(!equipped||gpu.level<0||!device)return;
+  if(!equipped||!device||!deviceReady()||gpu.level<0)return;
   // Post-processing may redirect the main scene to a color surface before EndScene.
   // Accept it only when this pass also rendered the local hand.
   const bool currentHand=renderedHandValid && GetTickCount64()-lastModelPass<100;
@@ -551,7 +625,7 @@ inline void __cdecl world(){
   }
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
-  firing=controls() && GetAsyncKeyState(VK_LBUTTON)<0;
+  updateFlowInput(controls());
   if(aiming && controls() && GetAsyncKeyState(VK_LMENU)<0){
     const float blend=1-std::exp(-24*std::clamp(dt,0.f,.1f));
     aimYaw=mix(aimYaw,targetYaw,blend);

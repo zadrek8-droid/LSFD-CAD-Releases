@@ -229,14 +229,17 @@ HRESULT WINAPI reset(V *d, D3DPRESENT_PARAMETERS *p) {
     apparatusCad::finish();
     apparatusCad::tiller::close();
     apparatusCad::tiller::ui.fade = 0;
-    waterfx::gpu.reset();
+    waterfx::beforeReset();
     portable::reset();
     releaseRadar();
     ImGui_ImplDX9_InvalidateDeviceObjects();
   }
   auto hr = resetDevice(d, p);
-  if (device == d && SUCCEEDED(hr))
-    ImGui_ImplDX9_CreateDeviceObjects();
+  if (device == d) {
+    waterfx::afterReset(hr);
+    if (SUCCEEDED(hr))
+      ImGui_ImplDX9_CreateDeviceObjects();
+  }
   return hr;
 }
 DWORD WINAPI boot(void *module) try {

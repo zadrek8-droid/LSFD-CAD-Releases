@@ -80,15 +80,17 @@ static void persistence(const std::filesystem::path &file,const std::filesystem:
     saved.budget=limits[q];
     for(const auto &control:sliders)saved.*control.value=mix(control.lo,control.hi,.27f+.13f*q);
     const float sensitivity=.17f+.12f*q;
-    auto payload=studioJson(saved,sensitivity);
+    LockSettings lock{q%2==0,2.f+q*2.f};
+    auto payload=studioJson(saved,sensitivity,lock);
     payload["mount"]=mountJson(defaultMount);
     assert(writeConfig(file,payload)==ERROR_SUCCESS);
     ConfigJson loaded;
     {std::ifstream stream(file);loaded=ConfigJson::parse(stream);}
     Settings restored;
     float aim=0;
-    decodeStudio(loaded,restored,aim);
-    assert(studioJson(restored,aim)==studioJson(saved,sensitivity));
+    LockSettings recoveredLock;
+    decodeStudio(loaded,restored,aim,recoveredLock);
+    assert(studioJson(restored,aim,recoveredLock)==studioJson(saved,sensitivity,lock));
     assert(mountJson(decodeMount(loaded.at("mount")))==mountJson(defaultMount));
     HANDLE locked=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
     assert(locked!=INVALID_HANDLE_VALUE && writeConfig(file,ConfigJson::object())!=ERROR_SUCCESS);
@@ -108,6 +110,24 @@ static void persistence(const std::filesystem::path &file,const std::filesystem:
 
 int main(int argc,char**argv){
   physics();
+  FlowLock lock;
+  using Notice=FlowLock::Notice;
+  assert(lock.sample(true,true,true,1000,5000)==Notice::None && lock.active());
+  assert(lock.sample(false,true,true,5999,5000)==Notice::None && !lock.active());
+  assert(lock.sample(true,true,true,6000,5000)==Notice::None);
+  assert(lock.sample(true,true,true,11000,5000)==Notice::Locked);
+  assert(lock.sample(false,true,true,11001,5000)==Notice::None && lock.active());
+  assert(lock.sample(true,true,true,12000,5000)==Notice::Closed && !lock.active());
+  assert(lock.sample(true,true,true,30000,5000)==Notice::None && !lock.active());
+  lock.sample(false,true,true,30001,5000);
+  lock.sample(true,true,true,30002,2000);
+  assert(lock.sample(true,true,true,32002,2000)==Notice::Locked);
+  lock.sample(true,false,true,32003,2000);
+  assert(!lock.active() && lock.sample(true,true,true,34004,2000)==Notice::None && !lock.active());
+  lock.sample(false,true,true,34005,2000);
+  lock.sample(true,true,false,34006,2000);
+  assert(lock.sample(true,true,false,44006,2000)==Notice::None && !lock.locked);
+  puts("Flow lock, cancellation and fresh click verified");
   for(int cycle=0;cycle<12;++cycle){
     assert(equipAction(false,false,true)==EquipAction::Wait);
     assert(equipAction(true,false,true)==EquipAction::Equip);
@@ -170,8 +190,12 @@ int main(int argc,char**argv){
       assert(z>0 ? lit>30 : lit==0);
       dst->UnlockRect();dst->Release();src->Release();
     }
-    gpu.reset();
+    auto *atlas=gpu.atlas[0];
+    gpu.releaseDeviceObjects();
+    gpu.releaseDeviceObjects();
+    assert(!gpu.vb && !gpu.state && gpu.atlas[0]==atlas);
     assert(SUCCEEDED(d->Reset(&p)));
+    assert(SUCCEEDED(gpu.createDeviceObjects(d)) && gpu.atlas[0]==atlas && gpu.level==q);
   }
   assert(gpu.load(d,std::string(argv[1])+"/",2,false));
   assert(!gpu.parts[0].tex);

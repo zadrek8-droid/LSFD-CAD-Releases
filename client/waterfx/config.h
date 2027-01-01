@@ -63,18 +63,24 @@ inline Attachment decodeMount(const ConfigJson &data){
           {uniform,uniform,uniform}};
 }
 
-inline ConfigJson studioJson(const Settings &settings,float sensitivity){
+struct LockSettings {bool enabled=true;float seconds=5;};
+inline ConfigJson studioJson(const Settings &settings,float sensitivity,LockSettings lock){
   ConfigJson data={{"quality",settings.quality},{"budget",settings.budget},{"aimSensitivity",sensitivity}};
+  data["continuousFlowLock"]=lock.enabled;
+  data["flowLockActivationTime"]=lock.seconds;
   for(const auto &control:sliders)data[control.name]=settings.*control.value;
   return data;
 }
-inline void decodeStudio(const ConfigJson &data,Settings &settings,float &sensitivity){
+inline void decodeStudio(const ConfigJson &data,Settings &settings,float &sensitivity,LockSettings &lock){
   Settings decoded;
   for(const auto &control:sliders)
     decoded.*control.value=bounded(data.value(control.name,decoded.*control.value),control.lo,control.hi);
   decoded.quality=std::clamp(data.value("quality",2),0,3);
   decoded.budget=std::clamp(data.value("budget",limits[decoded.quality]),128,8192);
+  const LockSettings decodedLock{data.value("continuousFlowLock",true),
+    bounded(data.value("flowLockActivationTime",5.f),2,10)};
   sensitivity=bounded(data.value("aimSensitivity",.18f),.03f,.8f);
+  lock=decodedLock;
   settings=decoded;
 }
 }

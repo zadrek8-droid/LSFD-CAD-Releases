@@ -38,8 +38,21 @@ struct GPU {
   const char *loading="Idle";
   static constexpr UINT capacity=8192*6;
   template<class T> static void drop(T *&p){if(p)p->Release();p=nullptr;}
-  void reset(){
+  void releaseDeviceObjects(){
     drop(state);drop(vb);
+    draws=submissions=0;
+  }
+  HRESULT createDeviceObjects(IDirect3DDevice9 *d){
+    if(vb && state)return S_OK;
+    releaseDeviceObjects();
+    HRESULT hr=d->CreateVertexBuffer(capacity*sizeof(Vertex),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
+      0,D3DPOOL_DEFAULT,&vb,nullptr);
+    if(SUCCEEDED(hr))hr=d->CreateStateBlock(D3DSBT_ALL,&state);
+    if(FAILED(hr)){releaseDeviceObjects();lastError=hr;}
+    return hr;
+  }
+  void reset(){
+    releaseDeviceObjects();
     for(auto &p:parts)drop(p.tex);
     for(auto &p:atlas)drop(p);
     level=-1;draws=submissions=0;
@@ -89,8 +102,7 @@ struct GPU {
       for(int k=0;k<mips;k++,w/=2)if(!readPixels(file,atlas[i],k,w,w))return false;
     }
     loading="DX9 vertex buffer / state block";
-    if(FAILED(d->CreateVertexBuffer(capacity*sizeof(Vertex),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
-          0,D3DPOOL_DEFAULT,&vb,nullptr))||FAILED(d->CreateStateBlock(D3DSBT_ALL,&state)))return false;
+    if(FAILED(createDeviceObjects(d)))return false;
     loading="Ready";
     level=q;
     return true;
@@ -206,7 +218,7 @@ struct GPU {
     D3DMATRIX view{};
     if(worldView)view=*worldView;
     IDirect3DSurface9 *depth=nullptr;
-    if(level<0 || (!worldView && !check(d->GetTransform(D3DTS_VIEW,&view))) ||
+    if(level<0 || !vb || !state || (!worldView && !check(d->GetTransform(D3DTS_VIEW,&view))) ||
        !check(d->GetDepthStencilSurface(&depth))||!depth)return;
     depth->Release();
     Point right{view._11,view._21,view._31},up{view._12,view._22,view._32},

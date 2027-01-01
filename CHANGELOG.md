@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.8
+
+- A?ade bloqueo de caudal configurable y recupera el renderizado y la entrada de WaterFX tras minimizar o restablecer DirectX 9. [Notas](docs/release-v1.7.8.md).
+
 ## LSFD CAD V1.7.7
 
 - WaterFX guarda el perfil local con reemplazo at?mico, incorpora el nuevo montaje predeterminado y recupera la carga gr?fica tras fallos temporales. [Notas](docs/release-v1.7.7.md).
