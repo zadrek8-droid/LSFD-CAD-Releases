@@ -8,13 +8,13 @@ inline Result rw(unsigned address,Args... args){
 }
 struct Attachment {
   Point offset{}, angles{};
-  float scale=1;
+  Point scale{1,1,1};
   Frame apply(const Frame &bone) const {
     const float x=angles.x*tau/360, y=angles.y*tau/360, z=angles.z*tau/360;
     const float a=std::cos(x),b=std::sin(x),c=std::cos(y),d=std::sin(y),e=std::cos(z),f=std::sin(z);
-    return {bone.rotate({c*e,c*f,-d})*scale,0,
-            bone.rotate({b*d*e-a*f,b*d*f+a*e,b*c})*scale,0,
-            bone.rotate({a*d*e+b*f,a*d*f-b*e,a*c})*scale,0,bone.apply(offset),0};
+    return {bone.rotate({c*e,c*f,-d})*scale.x,0,
+            bone.rotate({b*d*e-a*f,b*d*f+a*e,b*c})*scale.y,0,
+            bone.rotate({a*d*e+b*f,a*d*f-b*e,a*c})*scale.z,0,bone.apply(offset),0};
   }
 };
 struct NozzleAsset {

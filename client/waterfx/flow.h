@@ -36,55 +36,61 @@ constexpr Control sliders[]={
   {"Splash intensity",&Settings::splash,0,2.5f},{"Render distance (m)",&Settings::range,2,24}};
 constexpr int limits[]={1024,2048,4096,8192};
 constexpr const char *names[]={"Straight Stream","Narrow Fog","Medium Fog","Wide Fog"};
-struct Profile {float angle,velocity,flux,core,fragment,drop,fog;};
-constexpr Profile patterns[]={{2,1,1,1,1,1,.09f},{17,.965f,1.23f,.54f,1.34f,.9f,.31f},
-                              {41,.90f,1.46f,.31f,1.73f,.78f,.67f},{82,.84f,1.8f,.14f,2.2f,.68f,1}};
+struct Profile {float angle,velocity,flux,core,fragment,drop,fog,reach;};
+constexpr Profile patterns[]={{2,1,1,1,1,1,.09f,1},{17,.965f,1.23f,.54f,1.34f,.9f,.31f,.91f},
+                              {41,.90f,1.46f,.31f,1.73f,.78f,.67f,.76f},{82,.84f,1.8f,.14f,2.2f,.68f,1,.56f}};
 inline int nearest(float a){return a<9.5f?0:a<29?1:a<61.5f?2:3;}
 inline Profile profile(float a){
   int i=a<17?0:a<41?1:2;
   auto u=patterns[i],v=patterns[i+1];float t=sat((a-u.angle)/(v.angle-u.angle));
   return {a,mix(u.velocity,v.velocity,t),mix(u.flux,v.flux,t),mix(u.core,v.core,t),
-          mix(u.fragment,v.fragment,t),mix(u.drop,v.drop,t),mix(u.fog,v.fog,t)};
+          mix(u.fragment,v.fragment,t),mix(u.drop,v.drop,t),mix(u.fog,v.fog,t),mix(u.reach,v.reach,t)};
 }
 enum Layer {Drops,Streak,Mist,Crown,Ground,Break,MistBloom,LayerCount};
 struct Plane {Point pos,normal;bool valid=false;};
 struct Particle {
   Point p,v;float age,life,r,drag,seed,alpha;Layer kind;int tile;
   Plane wall;
-  float travel=0;
+  float travel=0,reach=0,splitAt=0;
+  bool rebound=false;
 };
-struct Ring {Point p,v,side; float age,life,r,phase;unsigned id;Plane wall;};
+struct Ring {Point p,v,side; float age,life,r,phase;unsigned id;Plane wall;float flare;};
 struct Flow {
   std::vector<Particle> pool;
   std::vector<Ring> rings;
   Plane probes[9]{};
   unsigned rng=416,id=0,ray=0;
-  float clock=0,carry=0,credit=0;
+  float clock=0,carry=0,credit=0,opening=0,angle=2;
   Pose last{};
   bool active=false;
   Flow(){pool.reserve(8192);rings.reserve(160);}
   float random(){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return float(rng>>8)*(1.f/16777216);}
-  void clear(){pool.clear();rings.clear();active=false;credit=carry=0;std::fill_n(probes,9,Plane{});}
+  void clear(){pool.clear();rings.clear();active=false;opening=credit=carry=0;std::fill_n(probes,9,Plane{});}
   static bool through(const Plane& w,Point p){return w.valid && dot(p-w.pos,w.normal)<=0;}
   template<class Trace>
   void tick(const Settings &s,Pose pose,bool fire,float seconds,float lod,Trace trace){
-    const auto f=profile(s.spread);
-    const float speed=s.speed*f.velocity,theta=s.spread*tau/720.f;
+    if(seconds>.24f || len(last.origin-pose.origin)>3.f)clear();
+    seconds=std::clamp(seconds,0.f,.24f);
+    angle=active?mix(angle,s.spread,1-std::exp(-14*seconds)):s.spread;
+    const auto f=profile(angle);
+    const float reach=s.range*f.reach;
+    const float speed=s.speed*f.velocity,theta=angle*tau/720.f;
     int cap=std::clamp(s.budget,128,8192);
     if(pool.size()>size_t(cap))pool.resize(cap);
-    if(seconds>.24f || len(last.origin-pose.origin)>3.f) {active=false;credit=0;}
-    seconds=std::clamp(seconds,0.f,.067f);
     if(!active){last=pose;++id;}
+    if(!fire){opening=credit=0;}
+    if(dot(last.axis,pose.axis)<-.85f){last=pose;++id;}
     const auto lateral=perpendicular(pose.axis),vertical=cross(pose.axis,lateral);
-    if(fire){
+    if(fire && lod>0){
       // Center plus a rotating set of eight cone sectors. A birth keeps its plane.
-      if(!active || dot(last.axis,pose.axis)<.96f)std::fill_n(probes,9,Plane{});
-      for(int q=0;q<=s.quality+1;q++){
+      if(!active || dot(last.axis,pose.axis)<.96f || len(last.origin-pose.origin)>.32f)std::fill_n(probes,9,Plane{});
+      const int sectorCount=angle<=3?0:s.quality+1;
+      for(int q=0;q<=sectorCount;q++){
         int slot=q?1+int(ray++%8):0;
         float az=(slot-1)*(tau/8),a=slot?theta*.87f:0;
         Point dir=pose.axis*std::cos(a)+(lateral*std::cos(az)+vertical*std::sin(az))*std::sin(a);
-        float flight=s.range/speed;
-        probes[slot]=trace(pose.origin,pose.origin+dir*s.range-Point{0,0,.5f*s.gravity*flight*flight});
+        float flight=reach/speed;
+        probes[slot]=trace(pose.origin,pose.origin+dir*reach-Point{0,0,.5f*s.gravity*flight*flight});
       }
     }
     carry+=seconds;
@@ -92,30 +98,53 @@ struct Flow {
     int effects=0;
     while(carry>=dt){
       carry-=dt;clock+=dt;
+      if(fire)opening=sat(opening+dt/.105f);
       for(size_t i=0;i<pool.size();){
         Particle &b=pool[i];b.age+=dt;
         Point prev=b.p;
         b.v=b.v*(1/(1+b.drag*dt));
         if(b.kind<=Streak || b.kind==Break)b.v.z-=s.gravity*dt;
-        if(b.kind==Mist)b.v.z+=.44f*dt;
+        if(b.kind==Mist || b.kind==MistBloom)b.v.z+=.44f*dt;
+        if(b.splitAt>0 && b.age>=b.splitAt && b.age<b.life){
+          // Break an existing packet in flight. Keep its momentum and collision plane.
+          b.splitAt=0;
+          Point side=perpendicular(unit(b.v));
+          b.v=b.v*.87f+(side*std::cos(b.seed*tau)+cross(unit(b.v),side)*std::sin(b.seed*tau))
+              *((.34f+s.noise)*(.4f+random()));
+          b.drag+=1.25f;
+          if(random()<.085f){
+            b.kind=Break;b.r=.065f+.12f*b.seed;
+            b.life=std::min(b.life-b.age,64.f/96);b.age=0;
+          }else{b.r*=.68f;b.alpha*=.74f;}
+        }
         b.p=b.p+b.v*dt;
         b.travel+=len(b.p-prev);
         const bool hit=through(b.wall,b.p);
-        if(hit && b.kind<=Streak && effects<3 && s.splash>0 && random()<s.splash*.44f){
+        if(hit && !b.rebound && (b.kind<=Streak || b.kind==Break) && s.splash>0){
           float h=dot(prev-b.wall.pos,b.wall.normal);
           float k=sat(h/std::max(.00001f,dot(prev-b.p,b.wall.normal)));
-          const bool crown=std::abs(b.wall.normal.z)<.65f || random()<.23f;
-          b={prev+(b.p-prev)*k+b.wall.normal*.025f,{},0,crown?1.f:.8f,
-             (.15f+random()*.37f)*s.splash,0,random(),std::min(1.f,s.splash),
-             crown?Crown:Ground,0,{}};
-          ++effects;
-        }else if(hit || b.age>=b.life || b.travel>=s.range){
+          Point n=b.wall.normal,contact=prev+(b.p-prev)*k+n*.014f;
+          if(effects<3 && random()<s.splash*.44f){
+            const bool crown=std::abs(n.z)<.65f || random()<.23f;
+            b={contact,{},0,crown?1.f:.8f,(.14f+random()*.27f)*std::sqrt(s.splash),
+               0,random(),std::min(1.f,s.splash),crown?Crown:Ground,0,{b.wall.pos,n,false}};
+            ++effects;
+          }else if(random()<.49f*s.splash){
+            // Recycle the incident packet as a short-lived splash, even during runoff.
+            Point tangent=perpendicular(n);
+            float az=tau*random();
+            Point spray=tangent*std::cos(az)+cross(n,tangent)*std::sin(az);
+            Point bounce=(b.v-n*dot(b.v,n))*.105f+n*(.6f+2.1f*random())+spray*(.4f+1.9f*random());
+            b={contact,bounce,0,.09f+.29f*random(),s.size*(.002f+.005f*random()),
+               2.1f,b.seed,.74f,random()<.35f?Streak:Drops,b.tile,b.wall,0,1.5f,0,true};
+          }else{b=pool.back();pool.pop_back();continue;}
+        }else if(hit || b.age>=b.life || (b.reach>0 && b.travel>=b.reach)){
           b=pool.back();pool.pop_back();continue;
         }
         ++i;
       }
       for(auto &r:rings){
-        r.age+=dt;r.v.z-=s.gravity*dt;r.p=r.p+r.v*dt;
+        r.age+=dt;r.v=r.v*(1/(1+.22f*dt));r.v.z-=s.gravity*dt;r.p=r.p+r.v*dt;
         if(through(r.wall,r.p))r.age=r.life;
       }
       rings.erase(std::remove_if(rings.begin(),rings.end(),[](auto &r){return r.age>=r.life;}),rings.end());
@@ -124,17 +153,23 @@ struct Flow {
       Point p=last.origin+(pose.origin-last.origin)*t,axis=unit(last.axis*(1-t)+pose.axis*t);
       Point side=perpendicular(axis),up=cross(axis,side);
       float phase=clock*96;
-      float coreLife=std::min(s.range,3.78f*f.core/s.breakup)/speed;
-      // Subdivide the stream even at low refresh rates; no transforms of old water.
-      int sections=std::clamp(int(155*dt/coreLife),1,3);
-      coreLife=std::min(coreLife,155*dt);
+      float coreLife=std::min(reach,3.78f*f.core/s.breakup)/speed;
+      // Limit spacing at high speed while keeping the whole core in the ring pool.
+      int sections=std::clamp(int(std::ceil(speed*dt/.095f)),1,5);
+      sections=std::min(sections,std::max(1,int(154*dt/coreLife)));
+      coreLife=std::min(coreLife,154*dt/sections);
       for(int h=0;h<sections && rings.size()<160;h++){
         float age=(sections-h-1)*dt/sections;
-        Point vel=axis*speed+(side*std::sin(phase+h*.27f)+up*std::sin(phase*1.74f+h*.47f))*(s.noise*.105f);
-        Point at=p+vel*age;
-        if(!through(probes[0],at))rings.push_back({at,vel,side,age,coreLife,s.bore*.5f,phase+.27f*h,id,probes[0]});
+        float u=sat(t-age/std::max(seconds,dt));
+        Point heading=unit(last.axis*(1-u)+pose.axis*u);
+        Point origin=last.origin+(pose.origin-last.origin)*u;
+        float ripple=phase-age*96;
+        Point vel=heading*speed+(side*std::sin(ripple)+up*std::sin(ripple*1.74f))*(s.noise*.105f);
+        Point at=origin+vel*age;
+        if(!through(probes[0],at))rings.push_back({at,vel,side,age,coreLife,
+            s.bore*.5f*std::sqrt(opening),ripple,id,probes[0],std::tan(theta)});
       }
-      credit+=std::min(19500.f,(2300.f+1550*s.quality)*f.flux*s.density*lod)*dt;
+      credit+=std::min(19500.f,(2300.f+1550*s.quality)*f.flux*s.density*lod)*opening*dt;
       int count=int(credit);credit-=count;
       for(int j=0;j<count && pool.size()<size_t(cap);j++){
         float az=tau*random(),u=random(),r=random(),seed=random();
@@ -147,20 +182,20 @@ struct Flow {
         Point dir=axis*std::cos(a)+radial*std::sin(a);
         float v=speed*(.92f+.15f*random())*(fine?.64f:secondary?.86f:1);
         float drag=.28f+f.fog*(.8f+random()*1.55f)+(fine?3.7f:secondary?1.1f:0);
-        Layer layer=fine?(random()<.075f?MistBloom:Mist):secondary&&random()<.066f?Break:random()<.47f?Streak:Drops;
+        Layer layer=fine?(random()<.075f?MistBloom:Mist):random()<.47f?Streak:Drops;
         float radius=s.size*f.drop*(.0019f+.0078f*seed*seed*seed);
         if(secondary)radius*=.68f;
         if(fine)radius=.12f+seed*.48f;
-        if(layer==Break)radius=.08f+seed*.15f;
+
         int sector=1+(int(az*8/tau+.5f)%8);
-        Plane plane=a<theta*.47f||!probes[sector].valid?probes[0]:probes[sector];
+        Plane plane=angle<=3||a<theta*.47f||!probes[sector].valid?probes[0]:probes[sector];
         float age=dt*random();
         Point start=p+radial*(s.bore*.46f*random());
         if(plane.valid && (through(plane,start)||through(plane,start+dir*(age*v))))age=0;
-        float life=std::min(1.6f,s.range/v*(1+.18f*drag));
-        if(layer==Break)life=std::min(life,64.f/96);
+        float life=std::min(1.6f,reach/v*(1+.24f*drag));
+        float split=secondary?(.025f+.21f*random())/(f.fragment*s.breakup):0;
         pool.push_back({start+dir*(age*v),dir*v,age,life,radius,drag,seed,
-                       fine?.12f:.53f+.44f*random(),layer,int(random()*16),plane});
+                       fine?.12f:.53f+.44f*random(),layer,int(random()*16),plane,0,reach,split});
       }
     }
     last=pose;active=fire;

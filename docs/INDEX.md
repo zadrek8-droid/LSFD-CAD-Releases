@@ -1,5 +1,6 @@
 # Documentación técnica
 
+- [V1.7.4 · WaterFX](./release-v1.7.4.md)
 - [V1.7.3 ? Estabilidad de la postura WaterFX](./release-v1.7.3.md)
 - [V1.7.2 ? Modelo y acoplamiento de WaterFX](./release-v1.7.2.md)
 - [V1.7.1 ? Visibilidad de WaterFX](./release-v1.7.1.md)

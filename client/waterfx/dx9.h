@@ -23,10 +23,17 @@ struct GPU {
   std::array<std::array<DWORD,128*128>,4> fields{};
   std::vector<Vertex> batch;
   int level=-1;
-  bool debug=false, markers=true, opaque=true;
+  bool debug=false, markers=false, opaque=false;
   bool visible[LayerCount]{true,true,true,true,true,true,true};
   bool coreVisible=true;
-  unsigned draws=0;
+  unsigned draws=0,submissions=0;
+  float lightLevel=1;
+  HRESULT lastError=S_OK;
+  bool check(HRESULT hr){
+    if(FAILED(hr)){drawError=lastError=hr;return false;}
+    return true;
+  }
+  Pose emitter(const Frame &hand)const{return {hand.apply(local.origin),unit(hand.rotate(local.axis))};}
   HRESULT drawError=S_OK;
   const char *loading="Idle";
   static constexpr UINT capacity=8192*6;
@@ -35,7 +42,7 @@ struct GPU {
     drop(state);drop(vb);
     for(auto &p:parts)drop(p.tex);
     for(auto &p:atlas)drop(p);
-    level=-1;
+    level=-1;draws=submissions=0;
   }
   static bool readPixels(std::istream &in,IDirect3DTexture9 *tex,int mip,int width,int height){
     D3DLOCKED_RECT locked;
@@ -50,7 +57,7 @@ struct GPU {
     std::ifstream model(base+"nozzle.wfx",std::ios::binary);
     DWORD tag=0,count=0;
     model.read((char*)&tag,4).read((char*)&local,sizeof local).read((char*)&count,4);
-    if(!model||tag!=0x31584657||count!=4||!(std::abs(len(local.axis)-1)<.001f))return false;
+    if(!model||!(len(local.origin)<1.f)||tag!=0x31584657||count!=4||!(std::abs(len(local.axis)-1)<.001f))return false;
     if(fixtureModel)for(auto &part:parts){
       UINT w=0,h=0,n=0;
       model.read((char*)&w,4).read((char*)&h,4).read((char*)&n,4);
@@ -92,13 +99,13 @@ struct GPU {
     if(batch.empty())return;
     void *dst;
     UINT bytes=UINT(batch.size()*sizeof(Vertex));
-    if(batch.size()<=capacity && SUCCEEDED(vb->Lock(0,bytes,&dst,D3DLOCK_DISCARD))){
+    ++submissions;
+    if(batch.size()>capacity)check(D3DERR_INVALIDCALL);
+    else if(check(vb->Lock(0,bytes,&dst,D3DLOCK_DISCARD))){
       memcpy(dst,batch.data(),bytes);
-      if(SUCCEEDED(vb->Unlock())){
-        d->SetTexture(0,tex);d->SetStreamSource(0,vb,0,sizeof(Vertex));
-        const auto result=d->DrawPrimitive(D3DPT_TRIANGLELIST,0,UINT(batch.size()/3));
-        if(SUCCEEDED(result))++draws;else drawError=result;
-      }
+      if(check(vb->Unlock()) && check(d->SetTexture(0,tex)) &&
+          check(d->SetStreamSource(0,vb,0,sizeof(Vertex))) &&
+          check(d->DrawPrimitive(D3DPT_TRIANGLELIST,0,UINT(batch.size()/3))))++draws;
     }
     batch.clear();
   }
@@ -110,9 +117,19 @@ struct GPU {
     Vertex prev[13]{},row[13]{};
     const int sides=6+2*s.quality;
     const Ring *before=nullptr;
-    for(auto &r:flow.rings){
+    if(flow.rings.empty())return;
+    // Join the last simulated section to the current outlet, even above 120 Hz.
+    Ring head=flow.rings.back();
+    bool join=flow.active && head.id==flow.id && !Flow::through(head.wall,flow.last.origin);
+    head.p=flow.last.origin;head.v=flow.last.axis*len(head.v);head.age=0;
+    head.side=perpendicular(flow.last.axis);
+    for(size_t i=0;i<flow.rings.size()+size_t(join);++i){
+      const auto &r=i<flow.rings.size()?flow.rings[i]:head;
       Point axis=unit(r.v),up=unit(cross(axis,r.side)),side=cross(up,axis);
       float t=r.age/r.life;
+      const auto toEye=unit(eye-r.p);
+      const float fade=sat((s.range+12-len(eye-r.p))*.2f);
+      bool connected=before && before->id==r.id && len(before->p-r.p)<.62f;
       for(int j=0;j<=sides;j++){
         float a=tau*j/sides;
         int k=(int(r.phase*4)&127)+128*((j%sides)*128/sides);
@@ -122,13 +139,32 @@ struct GPU {
         Point n=side*std::cos(a)+up*std::sin(a);
         float radius=r.r*sat(2.35f*(1-t))*std::max(.12f,1+s.noise*(grain*.68f+h*.49f+
             .21f*std::sin(3*a+r.phase)+.14f*std::cos(7*a-2*r.phase))+t*.42f*std::sin(r.phase*3));
-        float fresnel=1-std::abs(dot(n,unit(eye-r.p)));
-        float glint=sat(((normal>>16)&255)/128.f-.55f+grain+n.z*.24f);
-        row[j]={r.p+n*radius,tint(.39f+.52f*glint+.23f*fresnel,
-            s.opacity*sat((1-t)*1.6f)*(.23f+.36f*fresnel+.38f*(mask>>24)/255.f)),0,0};
-        if(j && before && before->id==r.id && len(before->p-r.p)<.32f){
+        Point tangent=cross(axis,n);
+        auto signedByte=[](DWORD data,int shift){return ((data>>shift)&255)/127.5f-1;};
+        Point perturbed=unit(n*signedByte(normal,0)+axis*signedByte(normal,16)+tangent*signedByte(normal,8));
+        float fresnel=1-std::abs(dot(perturbed,toEye));
+        float crest=((mask>>8)&255)/255.f;
+        float glint=sat(dot(perturbed,unit(toEye+Point{-.4f,.35f,.84f}))+.22f*grain);
+        float spec=std::pow(glint,12.f+24.f*(normal>>24)/255.f);
+        row[j]={r.p+n*radius,tint(lightLevel*(.54f+.16f*crest+.27f*fresnel)+.5f*spec,
+            fade*s.opacity*sat((1-t)*1.6f)*(.10f+.28f*fresnel+.25f*(mask>>24)/255.f+.25f*spec)),0,0};
+        if(j && connected){
           batch.insert(batch.end(),{prev[j-1],prev[j],row[j],prev[j-1],row[j],row[j-1]});
         }
+      }
+      // Tapered filaments from the production core reference, carried by each section.
+      if(connected)for(int l=1;l<=2+s.quality;l++){
+        auto edge=[&](const Ring &q,float sign){
+          float u=q.age/q.life,az=l*2.4f+.29f*std::sin(q.phase*.6f+l);
+          Point radial=q.side*std::cos(az)+unit(cross(unit(q.v),q.side))*std::sin(az);
+          float distance=q.age*len(q.v);
+          Point center=q.p+radial*(q.r*.68f+distance*(.004f+.003f*l+q.flare*.72f));
+          Point width=unit(cross(q.v,eye-center))*(sign*q.r*.39f*sat((1-u)*1.8f));
+          float alpha=fade*s.opacity*(1-u)*(.24f+.17f*std::sin(q.phase*2.21f+l));
+          return Vertex{center+width,tint(.97f*lightLevel,alpha),0,0};
+        };
+        auto a=edge(*before,-1),b=edge(*before,1),c=edge(r,1),d=edge(r,-1);
+        batch.insert(batch.end(),{a,b,c,a,c,d});
       }
       std::copy_n(row,sides+1,prev);before=&r;
     }
@@ -141,20 +177,24 @@ struct GPU {
     int idx=flip?std::min(63,int(p.age*fps[p.kind])):p.tile;
     int cells=flip?8:4;
     float u=float(idx%cells)/cells,v=float(idx/cells)/cells;
-    float pad=.009f/cells,edge=1.f/cells-pad;
+    // Atlas mips terminate at four texels per cell. Inset small sprites further.
+    float pad=std::clamp(.0007f/std::max(p.r,.001f),.012f,.125f)/cells,edge=1.f/cells-pad;
     float w=2*p.r,h=w;
     Point x=right,y=up*(-1);
     if(p.kind==Streak||p.kind==Break){
       float dx=dot(right,p.v),dy=dot(up,p.v),mag=std::sqrt(dx*dx+dy*dy);
       if(mag>.01f){x=(right*(-dy)+up*dx)*(1/mag);y=(right*dx+up*dy)*(1/mag);}
       if(p.kind==Streak){h+=mag*(.0018f+.003f*p.seed);w*=5;}
+    }else if(p.kind==Crown||p.kind==Ground){
+      float dx=dot(right,p.wall.normal),dy=dot(up,p.wall.normal),mag=std::hypot(dx,dy);
+      if(mag>.12f){x=(right*dy-up*dx)*(1/mag);y=(right*dx+up*dy)*(-1/mag);}
     }else if(p.kind==Drops||p.kind==Mist){
       float a=p.seed*tau+p.age*1.9f;
       x=right*std::cos(a)+up*std::sin(a);y=right*std::sin(a)-up*std::cos(a);
     }
     Point o=p.p-x*(w*u0[p.kind])-y*(h*v0[p.kind]);
     float age=p.age/p.life;
-    DWORD c=tint(.87f+.22f*p.seed,opacity*p.alpha*sat(4*(1-age))*
+    DWORD c=tint(lightLevel*(.91f+.21f*p.seed),opacity*p.alpha*sat(4*(1-age))*
                ((p.kind==Mist||p.kind==MistBloom)?sat(age*8):1));
     Vertex a{o,c,u+pad,v+pad},b{o+x*w,c,u+edge,v+pad},d{o+y*h,c,u+pad,v+edge},
            e{o+x*w+y*h,c,u+edge,v+edge};
@@ -162,18 +202,22 @@ struct GPU {
   }
   void draw(IDirect3DDevice9 *d,const Flow &flow,const Frame &hand,const Settings &s,
             const D3DMATRIX *worldView=nullptr,const D3DMATRIX *worldProjection=nullptr,bool fixtureModel=true){
-    draws=0;drawError=S_OK;
+    draws=submissions=0;drawError=S_OK;
     D3DMATRIX view{};
     if(worldView)view=*worldView;
     IDirect3DSurface9 *depth=nullptr;
-    if(level<0 || (!worldView && FAILED(d->GetTransform(D3DTS_VIEW,&view))) ||
-       FAILED(d->GetDepthStencilSurface(&depth))||!depth)return;
+    if(level<0 || (!worldView && !check(d->GetTransform(D3DTS_VIEW,&view))) ||
+       !check(d->GetDepthStencilSurface(&depth))||!depth)return;
     depth->Release();
     Point right{view._11,view._21,view._31},up{view._12,view._22,view._32},
           look{view._13,view._23,view._33};
     Point eye=right*(-view._41)-up*view._42-look*view._43;
-    if(len(eye-hand.pos)>s.range+20 || FAILED(state->Capture()))return;
-    struct Restore{IDirect3DStateBlock9 *s;~Restore(){s->Apply();}} restore{state};
+    if(len(eye-hand.pos)>s.range+20 || !check(state->Capture()))return;
+    struct Restore{GPU &g;~Restore(){g.check(g.state->Apply());}} restore{*this};
+    DWORD ambient=0;
+    if(FAILED(d->GetRenderState(D3DRS_FOGCOLOR,&ambient)))ambient=0xffffff;
+    float sky=(.21f*((ambient>>16)&255)+.72f*((ambient>>8)&255)+.07f*(ambient&255))/255.f;
+    lightLevel=.71f+.31f*std::sqrt(sky);
     D3DMATRIX world{};world._11=world._22=world._33=world._44=1;
     d->SetTransform(D3DTS_WORLD,&world);
     if(worldView)d->SetTransform(D3DTS_VIEW,worldView);
@@ -193,6 +237,10 @@ struct GPU {
     rs(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);rs(D3DRS_CLIPPLANEENABLE,0);
     d->SetTextureStageState(1,D3DTSS_COLOROP,D3DTOP_DISABLE);
     auto stage=[&](D3DTEXTURESTAGESTATETYPE k,DWORD val){d->SetTextureStageState(0,k,val);};
+    stage(D3DTSS_RESULTARG,D3DTA_CURRENT);
+    d->SetSamplerState(0,D3DSAMP_MAXMIPLEVEL,0);
+    d->SetSamplerState(0,D3DSAMP_MIPMAPLODBIAS,0);
+    rs(D3DRS_SHADEMODE,D3DSHADE_GOURAUD);rs(D3DRS_FILLMODE,D3DFILL_SOLID);
     stage(D3DTSS_TEXCOORDINDEX,0);stage(D3DTSS_TEXTURETRANSFORMFLAGS,D3DTTFF_DISABLE);
     stage(D3DTSS_COLORARG1,D3DTA_TEXTURE);stage(D3DTSS_COLORARG2,D3DTA_DIFFUSE);
     stage(D3DTSS_ALPHAARG1,D3DTA_TEXTURE);stage(D3DTSS_ALPHAARG2,D3DTA_DIFFUSE);
@@ -212,7 +260,8 @@ struct GPU {
     if(!debug||coreVisible){stream(flow,eye,s);flush(d,nullptr);}
     if(debug && markers){
       rs(D3DRS_ALPHABLENDENABLE,FALSE);
-      const auto origin=hand.apply(local.origin), tip=origin+hand.rotate(local.axis)*.65f;
+      const auto pose=emitter(hand);
+      const auto origin=pose.origin,tip=origin+pose.axis*.65f;
       const DWORD green=0xff39ff9a, yellow=0xffffc354;
       batch.insert(batch.end(),{{origin-right*.055f-up*.042f,green,0,0},
         {origin+right*.055f-up*.042f,green,0,0},{origin+up*.06f,green,0,0},
@@ -234,7 +283,10 @@ struct GPU {
           DWORD color=p.kind==Mist?0xff89bbff:0xfffcbb53;
           batch.insert(batch.end(),{{p.p-right*radius,color,0,0},
             {p.p+right*radius,color,0,0},{p.p+up*radius,color,0,0}});
-        }else sprite(p,right,up,s.opacity*sat(5*(1-p.travel/s.range)));
+        }else{
+          float fade=p.reach>0?sat(5*(1-p.travel/p.reach)):1;
+          sprite(p,right,up,s.opacity*fade*sat((s.range+12-len(p.p-eye))*.2f));
+        }
       }
       flush(d,debug&&opaque?nullptr:atlas[layer]);
     }

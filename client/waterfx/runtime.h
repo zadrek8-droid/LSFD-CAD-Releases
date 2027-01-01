@@ -9,7 +9,8 @@ inline std::atomic_bool toggle{false};
 inline std::atomic_int wheel{0};
 inline std::atomic_bool narrow{false};
 inline BYTE *pedOwner=nullptr,*clumpOwner=nullptr,*assoc=nullptr,*sessionOwner=nullptr;
-inline ULONGLONG nextAnim=0,lastDraw=0;
+inline ULONGLONG nextAnim=0;
+inline LONGLONG lastDraw=0;
 inline void *hoseHierarchy=nullptr;
 inline unsigned hoseAssociations=0,animationStarts=0,movementTransitions=0;
 inline float poseTime=0,poseSpeed=0,poseBlend=0;
@@ -25,7 +26,9 @@ inline const char *passStatus="Waiting for world pass";
 inline const char *loggedStatus=nullptr;
 inline void status(const char *value){
   passStatus=value;
-  if(gpu.debug && loggedStatus!=value){
+  static ULONGLONG nextLog=0;
+  if(gpu.debug && loggedStatus!=value && GetTickCount64()>=nextLog){
+    nextLog=GetTickCount64()+1000;
     loggedStatus=value;
     cadlog::event(cadlog::Level::Info,"WaterFX",value);
   }
@@ -49,8 +52,13 @@ inline void readAttachment(){
     auto angles=data.at("rotation").get<std::array<float,3>>();
     for(float &v:offset)v=std::clamp(v,-2.f,2.f);
     for(float &v:angles)v=std::clamp(v,-180.f,180.f);
+    std::array<float,3> scale;
+    const auto &value=data.at("scale");
+    if(value.is_number())scale.fill(value.get<float>());
+    else scale=value.get<std::array<float,3>>();
+    for(float &v:scale)v=std::clamp(v,.05f,4.f);
     attachment={{offset[0],offset[1],offset[2]},{angles[0],angles[1],angles[2]},
-      std::clamp(data.at("scale").get<float>(),.05f,4.f)};
+                {scale[0],scale[1],scale[2]}};
   }catch(const J::exception &){
     cadlog::event(cadlog::Level::Warning,"WaterFX","Invalid waterfx-transform.json");
   }
@@ -60,29 +68,30 @@ inline void saveAttachment(){
   const auto &a=attachment;
   std::ofstream file(temp);
   file<<J{{"position",{a.offset.x,a.offset.y,a.offset.z}},
-          {"rotation",{a.angles.x,a.angles.y,a.angles.z}},{"scale",a.scale}}.dump(2);
+          {"rotation",{a.angles.x,a.angles.y,a.angles.z}},{"scale",{a.scale.x,a.scale.y,a.scale.z}}}.dump(2);
   file.close();
   message=file && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
     ?"Transform saved":"Transform could not be saved";
 }
 inline void attachmentPanel(){
-  if(!I::CollapsingHeader("WaterFX Diagnostics"))return;
   I::Checkbox("Enable attachment tests",&attachmentDiagnostics);
   if(!attachmentDiagnostics)return;
   I::Combo("Test",&attachmentTest,"A - Vanilla Object\0B - Custom Model World Render\0C - Bone Attachment\0D - Complete Nozzle\0");
   I::Checkbox("Show outlet marker",&showOutlet);
-  I::SliderFloat3("Position X/Y/Z",&attachment.offset.x,-2,2);
-  I::SliderFloat3("Rotation X/Y/Z",&attachment.angles.x,-180,180);
-  I::SliderFloat("Scale",&attachment.scale,.05f,4.f);
+  I::SliderFloat3("Position X/Y/Z",&attachment.offset.x,-2,2,"%.3f",ImGuiSliderFlags_AlwaysClamp);
+  I::SliderFloat3("Rotation X/Y/Z",&attachment.angles.x,-180,180,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+  I::SliderFloat3("Scale X/Y/Z",&attachment.scale.x,.05f,4.f,"%.3f",ImGuiSliderFlags_AlwaysClamp);
   if(I::Button("Reset Transform"))attachment={};
   I::SameLine();
   if(I::Button("Save Transform"))saveAttachment();
+  I::SameLine();
+  if(I::Button("Revert")){attachment={};readAttachment();}
   const auto &asset=attachmentTest==0?vanillaNozzle:customNozzle;
   I::TextWrapped("Resource path: %s",asset.path.empty()?"Waiting for equip":asset.path.c_str());
   I::Text("DFF loaded: %s | TXD loaded: %s",asset.clump?"yes":"no",asset.dict?"yes":"no");
   I::Text("Clump valid: %s | Model instance valid: %s",asset.clump?"yes":"no",asset.geometries?"yes":"no");
   I::Text("Geometry count: %u | Atomic count: %u",asset.geometries,asset.atomics);
-  I::Text("Bone matrix valid: %s | Scale: %.3f | Sphere radius: %.3f",boneValid?"yes":"no",attachment.scale,asset.radius);
+  I::Text("Bone matrix valid: %s | Sphere radius: %.3f",boneValid?"yes":"no",asset.radius);
   I::Text("World position: %.3f, %.3f, %.3f",modelPosition.x,modelPosition.y,modelPosition.z);
   I::Text("Emitter position: %.3f, %.3f, %.3f",outletPosition.x,outletPosition.y,outletPosition.z);
   I::Text("Render callback: %s | Submissions: %u",
@@ -138,6 +147,12 @@ inline void studio(){
   I::PushID("WaterFX");
   I::TextColored(mint,"Local nozzle   /   %s",equipped?"EQUIPPED":"OFF");
   I::TextWrapped("/waterfx   |   LMB: spray   |   Alt + wheel: spread   |   Alt + MMB: straight");
+  // DL-R1 edits a CPed attachment slot and reports both exits via RPC 116.
+  I::BeginDisabled();
+  I::Button("Edit Attachment");
+  I::EndDisabled();
+  if(I::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    I::SetTooltip("SA-MP requires a network attachment slot. This nozzle is a local RenderWare clump.");
   for(int i=0;i<4;i++){
     if(i%2)I::SameLine();
     if(I::Button(names[i],ImVec2(145,0)))settings.spread=patterns[i].angle;
@@ -150,6 +165,7 @@ inline void studio(){
   if(I::Button("Restore defaults"))settings={};
   I::SameLine();if(I::Button("Save JSON"))saveSettings();
   if(!message.empty())I::TextWrapped("%s",message.c_str());
+  if(!I::CollapsingHeader("WaterFX Diagnostics")){I::PopID();return;}
   if(I::Checkbox("Visibility diagnostics",&gpu.debug))loggedStatus=nullptr;
   if(gpu.debug){
     I::Checkbox("Emitter and direction",&gpu.markers);
@@ -158,10 +174,14 @@ inline void studio(){
     const char *layers[]={"Primary drops","Streaks","Fine mist","Surface crown","Ground impact","Breakup","Mist expansion"};
     for(int i=0;i<LayerCount;i++)I::Checkbox(layers[i],&gpu.visible[i]);
     I::Text("Pass: %s",passStatus);
-    I::Text("Resources: %s",gpu.loading);
+    I::Text("Resources: %s | Atlases %d/7 | Core maps %d/4",gpu.loading,gpu.level<0?0:7,gpu.level<0?0:4);
+    const auto &p=flow.last;
+    I::Text("Emitter %.3f %.3f %.3f",p.origin.x,p.origin.y,p.origin.z);
+    I::Text("Direction %.3f %.3f %.3f",p.axis.x,p.axis.y,p.axis.z);
     I::TextUnformatted("Fixed-function DX9 (no HLSL shaders)");
-    I::Text("Part. %u | Draw calls %u | HRESULT %08lX",unsigned(flow.pool.size()),gpu.draws,(unsigned long)gpu.drawError);
-    I::Text("Animation %s | Spray %s",assoc?"active":"pending",firing?"on":"off");
+    I::Text("Particles %u | Submissions %u | Draw calls %u",unsigned(flow.pool.size()),gpu.submissions,gpu.draws);
+    I::Text("Last render error: %08lX",(unsigned long)gpu.lastError);
+    I::Text("Animation %s | Spray %s",assoc?"active":"pending",flow.active?"on":"off");
   }
   attachmentPanel();
   I::PopID();
@@ -169,15 +189,27 @@ inline void studio(){
 inline void hud(){
   if(!equipped||opened||safe)return;
   char line[96];
-  snprintf(line,sizeof line,"%s   %d%%    /    %s",names[nearest(settings.spread)],
-     int((settings.spread-2)*1.25f+.5f),!assoc?"LOADING":firing?"FLOW":"READY");
+  const float spread=flow.active?flow.angle:settings.spread;
+  snprintf(line,sizeof line,"%s   %d%%    /    %s",names[nearest(spread)],
+     int((spread-2)*1.25f+.5f),firing?"FLOW":"READY");
   auto box=I::GetIO().DisplaySize;
   auto dims=I::CalcTextSize(line);
   float x=(box.x-dims.x)*.5f,y=box.y*.885f;
   auto *canvas=I::GetForegroundDrawList();
   canvas->AddRectFilled({x-15,y-9},{x+dims.x+15,y+dims.y+9},IM_COL32(11,21,34,213),5);
-  canvas->AddRectFilled({x-14,y+dims.y+6},{x-12+(dims.x+26)*(settings.spread-2)/80,y+dims.y+9},
+  canvas->AddRectFilled({x-14,y+dims.y+6},{x-12+(dims.x+26)*(spread-2)/80,y+dims.y+9},
                         IM_COL32(84,202,228,255));
+  if(gpu.debug){
+    char stats[192];
+    const auto &p=flow.last;
+    snprintf(stats,sizeof stats,"Emitter (%.2f %.2f %.2f)  Dir (%.2f %.2f %.2f)  %s  %u particles  %u/%u draws  %08lX",
+      p.origin.x,p.origin.y,p.origin.z,p.axis.x,p.axis.y,p.axis.z,flow.active?"FLOW":"OFF",
+      unsigned(flow.pool.size()),gpu.draws,gpu.submissions,(unsigned long)gpu.lastError);
+    auto size=I::CalcTextSize(stats);
+    float left=(box.x-size.x)*.5f,top=y-size.y-22;
+    canvas->AddRectFilled({left-6,top-2},{left+size.x+6,top+size.y+2},IM_COL32(11,21,34,213),4);
+    canvas->AddText({left,top},IM_COL32_WHITE,stats);
+  }
   canvas->AddText({x,y},firing?IM_COL32(140,226,206,255):IM_COL32(237,244,251,255),line);
 }
 inline bool controls(){
@@ -210,7 +242,7 @@ inline void pads(bool after){
   }
   if(after){
     auto *pad=reinterpret_cast<BYTE*(__cdecl*)(int)>(0x53FB70)(0);
-    if(pad && GetAsyncKeyState(VK_LBUTTON)<0)field<short>(pad,0x22)=0;
+    if(pad)field<short>(pad,0x22)=0;
     if(pad && alt){field<short>(pad,0xA)=field<short>(pad,0xE)=0;field<short>(pad,0x26)=0;}
   }
 }
@@ -405,8 +437,8 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
     model={{1,0,0},0,{0,1,0},0,{0,0,1},0,pedWorld->pos+pedWorld->x*1.25f+Point{0,0,1.35f},0};
   }
   modelPosition=model.pos;
-  const Point outlet{.24095780f,.07916281f,.15479086f},direction{.75880384f,.55485731f,.34110132f};
-  outletPosition=model.apply(outlet);
+  const Pose outlet=gpu.emitter(model);
+  outletPosition=outlet.origin;
   if(test==2){
     axesOnscreen=projectMarker(bone.pos,axisScreen[0])&&
       projectMarker(bone.pos+bone.x*.24f,axisScreen[1])&&
@@ -416,7 +448,7 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   }
   if(attachmentDiagnostics&&showOutlet){
     outletOnscreen=projectMarker(outletPosition,outletScreen[0])&&
-      projectMarker(outletPosition+unit(model.rotate(direction))*.4f,outletScreen[1]);
+      projectMarker(outletPosition+outlet.axis*.4f,outletScreen[1]);
   }
   auto &asset=test==0?vanillaNozzle:customNozzle;
   if(!asset.attempted){
@@ -433,18 +465,23 @@ inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
   if(!equipped||gpu.level<0||!device)return;
-  if(!backbuffer(device)){status("World target is not the backbuffer");return;}
+  // Post-processing may redirect the main scene to a color surface before EndScene.
+  // Accept it only when this pass also rendered the local hand.
+  const bool currentHand=renderedHandValid && GetTickCount64()-lastModelPass<100;
+  renderedHandValid=false;
+  if(!currentHand && !backbuffer(device)){status("Skipping auxiliary world pass");return;}
   if(findPed()!=pedOwner||
      !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
      field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;
   Frame bone{};
-  if(renderedHandValid && lastModelPass>=lastDraw && GetTickCount64()-lastModelPass<100)
-    bone=renderedHand;
+  if(currentHand)bone=renderedHand;
   else if(!readHand(bone)){status("Right hand matrix unavailable");return;}
   Frame hand=attachment.apply(bone);
-  Pose pose{hand.apply(gpu.local.origin),unit(hand.rotate(gpu.local.axis))};
-  auto now=GetTickCount64();
-  float dt=lastDraw?float(now-lastDraw)*.001f:.016f;lastDraw=now;
+  const Pose pose=gpu.emitter(hand);
+  LARGE_INTEGER now,freq;
+  QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
+  float dt=lastDraw?float(now.QuadPart-lastDraw)/float(freq.QuadPart):.016f;
+  lastDraw=now.QuadPart;
   D3DMATRIX v{};
   D3DMATRIX projection{};
   using ReadTransform=void(__cdecl*)(unsigned,void*);
@@ -456,9 +493,20 @@ inline void __cdecl world(){
   }
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
-  flow.tick(settings,pose,firing && controls(),dt,lod,collide);
+  firing=controls() && GetAsyncKeyState(VK_LBUTTON)<0;
+  flow.tick(settings,pose,firing,dt,lod,collide);
+  if(flow.pool.empty() && flow.rings.empty() && !(gpu.debug&&gpu.markers)){
+    gpu.draws=gpu.submissions=0;
+    status("Idle");
+    return;
+  }
   gpu.draw(device,flow,hand,settings,&v,&projection,false);
-  status(FAILED(gpu.drawError)?"DX9 DrawPrimitive failed":gpu.draws?"World pass drew WaterFX":"World pass did not draw");
+  static ULONGLONG nextWarning=0;
+  if(FAILED(gpu.drawError) && GetTickCount64()>=nextWarning){
+    nextWarning=GetTickCount64()+5000;
+    cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 pass failed, HRESULT "+std::to_string(gpu.drawError));
+  }
+  status(FAILED(gpu.drawError)?"DX9 pass failed":gpu.draws?"WaterFX submitted":"No WaterFX submissions");
 }
 inline bool install(){
   pedRenderHook=MH_CreateHook(reinterpret_cast<void*>(0x5E7680),

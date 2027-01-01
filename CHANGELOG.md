@@ -1,3 +1,8 @@
+## LSFD CAD V1.7.4
+
+- WaterFX añade apertura gradual, filamentos, fragmentación en vuelo, rebotes y regulación continua del alcance. El HUD de diagnóstico permite comprobar el emisor y los envíos DX9.
+- El montaje conserva nueve valores locales. El editor nativo requiere una ranura de SA-MP y queda deshabilitado para el clump local. [Instalación, controles y verificaciones](docs/release-v1.7.4.md).
+
 ## LSFD CAD V1.7.3
 
 - Conserva la pose parcial de la manguera a tiempo fijo y a?ade diagn?stico de asociaciones y movimiento. [Notas de versi?n](docs/release-v1.7.3.md).

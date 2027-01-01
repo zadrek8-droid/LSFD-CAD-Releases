@@ -1,7 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include "../client/waterfx/dx9.h"
+#include "../client/waterfx/model.h"
 #include <cassert>
 #include <cstdio>
 using namespace waterfx;
@@ -18,7 +18,7 @@ static void physics(){
   int rays=0;
   auto trace=[&](Point,Point){++rays;return Plane{};};
   sim.tick(s,nozzle,true,.025f,1,trace);
-  assert(!sim.pool.empty() && rays==4);
+  assert(!sim.pool.empty() && rays==1);
   auto first=sim.pool.front();
   nozzle.axis={0,1,0};
   sim.tick(s,nozzle,true,.025f,1,trace);
@@ -26,20 +26,48 @@ static void physics(){
   assert(sim.pool.back().v.y>18);
   sim.clear();
   auto wall=[](Point,Point){return Plane{{0,.52f,0},{0,-1,0},true};};
-  bool impact=false;
+  bool impact=false,bounce=false;
   for(int i=0;i<120;i++){
     s.spread=2+i*.66f;
     sim.tick(s,nozzle,true,.016f,1,wall);
     assert(sim.pool.size()<=800);
     for(auto &p:sim.pool){
       assert(p.p.y<=.521f);
+      bounce|=p.rebound && p.v.y<0;
       impact|=p.kind==Ground||p.kind==Crown;
     }
   }
-  assert(impact);
+  assert(impact && bounce);
   for(int i=0;i<125;i++)sim.tick(s,nozzle,false,.02f,1,wall);
   assert(sim.pool.empty() && sim.rings.empty());
-  puts("Profiles, rotation, budgets, impacts and lifetime OK");
+  s={};
+  sim.tick(s,nozzle,true,.016f,1,trace);
+  assert(sim.opening>0 && sim.opening<1);
+  s.spread=82;
+  sim.tick(s,nozzle,true,.016f,1,trace);
+  assert(sim.angle>2 && sim.angle<82);
+  auto storage=sim.pool.data();
+  bool split=false,plume=false;
+  for(int i=0;i<80;++i){
+    sim.tick(s,nozzle,true,.016f,1,trace);
+    for(const auto &p:sim.pool){
+      split|=p.kind==Break;
+      plume|=p.kind==MistBloom;
+      assert(std::isfinite(len(p.p)));
+    }
+  }
+  assert(sim.angle>81.9f && sim.opening==1 && split && plume);
+  const int stopped=rays;
+  for(int i=0;i<110;++i){
+    auto count=sim.pool.size();
+    sim.tick(s,nozzle,false,.016f,1,trace);
+    assert(!sim.active && sim.pool.size()<=count && rays==stopped);
+  }
+  assert(sim.pool.empty() && storage==sim.pool.data());
+  s.speed=48;s.spread=2;
+  for(int i=0;i<80;i++)sim.tick(s,nozzle,true,.004f,1,trace);
+  for(size_t i=1;i<sim.rings.size();i++)assert(len(sim.rings[i-1].p-sim.rings[i].p)<.12f);
+  puts("Profiles, rotation, budgets, breakup, rebounds, opening, cutoff and high-speed core OK");
 }
 
 int main(int argc,char**argv){
@@ -61,9 +89,15 @@ int main(int argc,char**argv){
   for(int q=0;q<=3;q++){
     assert(gpu.load(d,std::string(argv[1])+"/",q));
     assert(gpu.parts[0].mesh.size()==620*3);
-    s.quality=q;
+    Attachment adjustment{{.2f,.3f,.4f},{0,0,90},{2,3,4}};
+    Frame bone{{0,1,0},0,{-1,0,0},0,{0,0,1},0,{41,62,8},0};
+    auto adjusted=gpu.emitter(adjustment.apply(bone));
+    assert(len(adjusted.origin-Point{40.7f-2*.2409578f,62.2f-3*.07916281f,8.4f+4*.15479086f})<.0001f);
+    assert(len(adjusted.axis-unit({-2*.75880384f,-3*.55485731f,4*.34110132f}))<.0001f);
+    s.quality=q;s.spread=patterns[q].angle;
+    f.clear();
     f.tick(s,{hand.apply(gpu.local.origin),hand.rotate(gpu.local.axis)},true,.03f,1,[](Point,Point){return Plane{};});
-    for(auto z:{0.f,1.f}){
+    for(bool fixture:{true,false})for(auto z:{0.f,1.f}){
       assert(SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0xff000000,z,0)));
       d->SetRenderState(D3DRS_LIGHTING,TRUE);
       d->SetRenderState(D3DRS_ZENABLE,FALSE);
@@ -72,7 +106,8 @@ int main(int argc,char**argv){
       D3DMATRIX view{},projection{};
       assert(SUCCEEDED(d->GetTransform(D3DTS_VIEW,&view)));
       assert(SUCCEEDED(d->GetTransform(D3DTS_PROJECTION,&projection)));
-      gpu.draw(d,f,hand,s,&view,&projection);
+      gpu.draw(d,f,hand,s,&view,&projection,fixture);
+      assert(gpu.submissions==gpu.draws && gpu.draws<=(fixture?12u:8u));
       assert(gpu.draws>0 && SUCCEEDED(gpu.drawError));
       assert(SUCCEEDED(d->EndScene()));
       DWORD v=0;d->GetRenderState(D3DRS_LIGHTING,&v);assert(v);
@@ -87,7 +122,7 @@ int main(int argc,char**argv){
       int lit=0;
       for(int y=0;y<256;y++)for(int x=0;x<384;x++)
         if(((DWORD*)((BYTE*)r.pBits+r.Pitch*y))[x]&0xffffff)++lit;
-      printf("Level %d depth %.0f pixels %d\n",q,z,lit);
+      printf("Level %d fixture %d depth %.0f pixels %d\n",q,int(fixture),z,lit);
       assert(z>0 ? lit>30 : lit==0);
       dst->UnlockRect();dst->Release();src->Release();
     }
@@ -96,6 +131,20 @@ int main(int argc,char**argv){
   }
   assert(gpu.load(d,std::string(argv[1])+"/",2,false));
   assert(!gpu.parts[0].tex);
+  // Isolate every atlas with no nozzle geometry, core or diagnostic markers.
+  gpu.debug=true;gpu.coreVisible=false;
+  for(int i=0;i<LayerCount;i++){
+    f.clear();
+    f.pool.push_back({{0,0,.5f},{1,0,0},.12f,.6f,.2f,0,.6f,1,Layer(i),0,{}});
+    assert(SUCCEEDED(d->BeginScene()));
+    gpu.draw(d,f,hand,s,nullptr,nullptr,false);
+    assert(gpu.draws==1 && SUCCEEDED(gpu.drawError));
+    gpu.visible[i]=false;
+    gpu.draw(d,f,hand,s,nullptr,nullptr,false);
+    assert(!gpu.submissions);
+    gpu.visible[i]=true;
+    assert(SUCCEEDED(d->EndScene()));
+  }
   gpu.reset();
   d->Release();dx->Release();DestroyWindow(window);
   puts("DX9 assets, depth, state restore and four resets OK");
