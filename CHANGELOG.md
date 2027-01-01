@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.5
+
+- Attachment Settings incorpora ajustes en vivo, campos numericos y escala uniforme. [Notas](docs/release-v1.7.5.md).
+
 ## LSFD CAD V1.7.4
 
 - WaterFX añade apertura gradual, filamentos, fragmentación en vuelo, rebotes y regulación continua del alcance. El HUD de diagnóstico permite comprobar el emisor y los envíos DX9.

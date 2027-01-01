@@ -57,8 +57,9 @@ inline void readAttachment(){
     if(value.is_number())scale.fill(value.get<float>());
     else scale=value.get<std::array<float,3>>();
     for(float &v:scale)v=std::clamp(v,.05f,4.f);
+    const float uniform=(scale[0]+scale[1]+scale[2])/3.f;
     attachment={{offset[0],offset[1],offset[2]},{angles[0],angles[1],angles[2]},
-                {scale[0],scale[1],scale[2]}};
+                {uniform,uniform,uniform}};
   }catch(const J::exception &){
     cadlog::event(cadlog::Level::Warning,"WaterFX","Invalid waterfx-transform.json");
   }
@@ -68,7 +69,7 @@ inline void saveAttachment(){
   const auto &a=attachment;
   std::ofstream file(temp);
   file<<J{{"position",{a.offset.x,a.offset.y,a.offset.z}},
-          {"rotation",{a.angles.x,a.angles.y,a.angles.z}},{"scale",{a.scale.x,a.scale.y,a.scale.z}}}.dump(2);
+          {"rotation",{a.angles.x,a.angles.y,a.angles.z}},{"scale",a.scale.x}}.dump(2);
   file.close();
   message=file && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
     ?"Transform saved":"Transform could not be saved";
@@ -78,14 +79,6 @@ inline void attachmentPanel(){
   if(!attachmentDiagnostics)return;
   I::Combo("Test",&attachmentTest,"A - Vanilla Object\0B - Custom Model World Render\0C - Bone Attachment\0D - Complete Nozzle\0");
   I::Checkbox("Show outlet marker",&showOutlet);
-  I::SliderFloat3("Position X/Y/Z",&attachment.offset.x,-2,2,"%.3f",ImGuiSliderFlags_AlwaysClamp);
-  I::SliderFloat3("Rotation X/Y/Z",&attachment.angles.x,-180,180,"%.2f",ImGuiSliderFlags_AlwaysClamp);
-  I::SliderFloat3("Scale X/Y/Z",&attachment.scale.x,.05f,4.f,"%.3f",ImGuiSliderFlags_AlwaysClamp);
-  if(I::Button("Reset Transform"))attachment={};
-  I::SameLine();
-  if(I::Button("Save Transform"))saveAttachment();
-  I::SameLine();
-  if(I::Button("Revert")){attachment={};readAttachment();}
   const auto &asset=attachmentTest==0?vanillaNozzle:customNozzle;
   I::TextWrapped("Resource path: %s",asset.path.empty()?"Waiting for equip":asset.path.c_str());
   I::Text("DFF loaded: %s | TXD loaded: %s",asset.clump?"yes":"no",asset.dict?"yes":"no");
@@ -141,18 +134,40 @@ inline void saveSettings(){
   message=file && MoveFileExA(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
           ?"Saved waterfx.json":"Could not save waterfx.json";
 }
+inline void mountControl(const char *label,float &value,float min,float max){
+  I::PushID(label);
+  I::SetNextItemWidth(140);
+  I::SliderFloat("##slider",&value,min,max,"%.4f",ImGuiSliderFlags_AlwaysClamp);
+  I::SameLine();
+  I::SetNextItemWidth(100);
+  float typed=value;
+  if(I::InputFloat("##value",&typed,0,0,"%.6f") && std::isfinite(typed))
+    value=std::clamp(typed,min,max);
+  I::SameLine();
+  I::TextUnformatted(label);
+  I::PopID();
+}
 inline void studio(){
   if(!I::CollapsingHeader("WaterFX Studio"))return;
   readSettings();
   I::PushID("WaterFX");
   I::TextColored(mint,"Local nozzle   /   %s",equipped?"EQUIPPED":"OFF");
   I::TextWrapped("/waterfx   |   LMB: spray   |   Alt + wheel: spread   |   Alt + MMB: straight");
-  // DL-R1 edits a CPed attachment slot and reports both exits via RPC 116.
-  I::BeginDisabled();
-  I::Button("Edit Attachment");
-  I::EndDisabled();
-  if(I::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    I::SetTooltip("SA-MP requires a network attachment slot. This nozzle is a local RenderWare clump.");
+  if(I::CollapsingHeader("Attachment Settings")){
+    I::TextWrapped("Equip /waterfx and move the CAD window aside to preview the right-hand mount.");
+    mountControl("Position X",attachment.offset.x,-2,2);
+    mountControl("Position Y",attachment.offset.y,-2,2);
+    mountControl("Position Z",attachment.offset.z,-2,2);
+    mountControl("Rotation X",attachment.angles.x,-180,180);
+    mountControl("Rotation Y",attachment.angles.y,-180,180);
+    mountControl("Rotation Z",attachment.angles.z,-180,180);
+    float uniform=attachment.scale.x;
+    mountControl("Scale",uniform,.05f,4.f);
+    attachment.scale={uniform,uniform,uniform};
+    if(I::Button("Save Transform"))saveAttachment();
+    I::SameLine();
+    if(I::Button("Reset to Default"))attachment={};
+  }
   for(int i=0;i<4;i++){
     if(i%2)I::SameLine();
     if(I::Button(names[i],ImVec2(145,0)))settings.spread=patterns[i].angle;
