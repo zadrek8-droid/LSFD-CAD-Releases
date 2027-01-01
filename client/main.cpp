@@ -38,6 +38,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM,
 #include "cad/panel.h"
 #include "mdt/interface.h"
 #include "apparatus/runtime.h"
+bool backbuffer(V *);
+#include "waterfx/runtime.h"
 #ifdef RADIO_TEST
 #include "../tests/portable_sim.h"
 #endif
@@ -114,6 +116,7 @@ HRESULT WINAPI frame(V *d) {
         S("Context initialized | Win32 backend ")+(imguiWin ? "ready" : "failed")+
         " | DX9 backend "+(imguiDx ? "ready" : "failed"));
     I::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    waterStudio=waterfx::studio;
     setup();
     const auto fonts = root + "Resources/Apparatus/Fonts/";
     if (std::ifstream(fonts + "Inter-Medium.ttf") && std::ifstream(fonts + "Inter-SemiBold.ttf")) {
@@ -188,6 +191,7 @@ HRESULT WINAPI frame(V *d) {
     if (qa)
       radioRun(n);
 #endif
+    if(!qa)waterfx::update();
     panel();
     if (!qa) apparatusCad::tick();
     if (!mdtOwns && !apparatusOwns)
@@ -225,6 +229,7 @@ HRESULT WINAPI reset(V *d, D3DPRESENT_PARAMETERS *p) {
     apparatusCad::finish();
     apparatusCad::tiller::close();
     apparatusCad::tiller::ui.fade = 0;
+    waterfx::gpu.reset();
     portable::reset();
     releaseRadar();
     ImGui_ImplDX9_InvalidateDeviceObjects();
@@ -323,6 +328,10 @@ DWORD WINAPI boot(void *module) try {
       hook = MH_CreateHook(vt[16], (void *)reset, (void **)&resetDevice);
     if (hook == MH_OK) {
       if (!testing) {
+        if(waterfx::install()){
+          localMouseFilter=waterfx::mouse;
+          localPadFilter=waterfx::pads;
+        }else cadlog::event(cadlog::Level::Warning,"WaterFX","World pass unavailable");
         mdt::hookReady=mdt::installHooks();
         if (!mdt::hookReady)
           cadlog::event(cadlog::Level::Warning,"MDT","Game hooks unavailable");

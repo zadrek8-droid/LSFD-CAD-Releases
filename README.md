@@ -10,6 +10,8 @@
 
 ## Funciones disponibles
 
+- [WaterFX Studio · V1.7.0](docs/release-v1.7.0.md). Usa `/waterfx` a pie, mantén el botón izquierdo para lanzar agua y regula la apertura con Alt y la rueda.
+
 - CAD con despacho de incidentes, organización de unidades y sincronización vía MFC.
 - MDC y MDT con incidentes, ACK, estados y navegación GPS.
 - Radio con canales, reproducción de fragmentos, reconocimiento local e integración opcional con IRI.

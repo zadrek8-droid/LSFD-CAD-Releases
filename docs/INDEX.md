@@ -1,5 +1,6 @@
 # Documentación técnica
 
+- [V1.7.0 · WaterFX Engine y WaterFX Studio](./release-v1.7.0.md)
 - [V1.6.0 · IRI 2.0 Cloud Intelligence](./release-v1.6.0.md)
 
 - [V1.5.1 · Cortinas del tractor del Firetruck LA](./release-v1.5.1.md)

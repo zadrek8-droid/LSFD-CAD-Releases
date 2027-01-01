@@ -1,3 +1,10 @@
+## LSFD CAD V1.7.0
+
+- Añade el comando local `/waterfx`, el pitón acoplado a la mano derecha y la animación parcial en bucle `CHAINSAW:csaw_part`.
+- Incorpora el chorro procedural en DirectX 9 con agua en coordenadas de mundo, fragmentación, niebla e impactos visuales.
+- WaterFX Studio guarda ajustes JSON y ofrece cuatro niveles de calidad. El HUD indica la apertura y el estado de la descarga.
+- [Instalación, controles y pruebas pendientes](docs/release-v1.7.0.md).
+
 ## LSFD CAD V1.6.0
 
 - Integra Gemini Decisions en MFC con clasificación de varias intenciones, correlación global, caché y límites de cuota y tiempo.

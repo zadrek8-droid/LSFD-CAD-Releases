@@ -1077,8 +1077,10 @@ void apiDiagnostics() {
   }
 }
 void apparatusSettings();
+inline void (*waterStudio)()=nullptr;
 void settings() {
   apparatusSettings();
+  if(waterStudio)waterStudio();
   preferences();
   apiDiagnostics();
   if (I::CollapsingHeader("IRI 2.0 — Cloud Intelligence")) {

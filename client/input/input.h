@@ -233,10 +233,14 @@ void clearGameInput() {
       reinterpret_cast<ClearPad>(0x541A70)(pad, false, true);
 }
 
+inline void (*localPadFilter)(bool)=nullptr;
+inline bool (*localMouseFilter)(UINT,WPARAM)=nullptr;
 void __cdecl captureGamePads() {
+  if(localPadFilter)localPadFilter(false);
   if (cadKeyboard)
     clearGameInput();
   updateGamePads();
+  if(localPadFilter)localPadFilter(true);
   if (safe)
     clearGameInput();
 }
@@ -604,6 +608,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (held && (l & scanCodeMask) == cadKeyScan &&
       (m == WM_CHAR || m == WM_SYSCHAR))
     return 0;
+  if(localMouseFilter && localMouseFilter(m,w))return 0;
   if (!safe && m == WM_MOUSEWHEEL)
     observedWheel = GET_WHEEL_DELTA_WPARAM(w);
   if (safe && I::GetCurrentContext()) {

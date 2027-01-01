@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "7a936c80c131f4620066fcd4eef422496bf286ea",
+  "sourceCommit": "819a18899adf1f30573251e288b42e2cb464d918",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -82,6 +82,9 @@
     "client/resources/MDT/vehicles.json",
     "client/version.h",
     "client/version.rc",
+    "client/waterfx/dx9.h",
+    "client/waterfx/flow.h",
+    "client/waterfx/runtime.h",
     "deploy/iri/Dockerfile",
     "deploy/iri/compose.yml",
     "deploy/iri/download-model.sh",
@@ -129,6 +132,7 @@
     "docs/release-v1.5.0.md",
     "docs/release-v1.5.1.md",
     "docs/release-v1.6.0.md",
+    "docs/release-v1.7.0.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -183,6 +187,8 @@
     "scripts/vehicle/validate-cab-lighting.py",
     "scripts/vehicle/validate-txd.mjs",
     "scripts/vehicle/validate.py",
+    "scripts/waterfx.sha256",
+    "scripts/waterfx_assets.py",
     "server/.env.example",
     "server/START_LOCAL_SERVER.bat",
     "server/build.js",
@@ -253,6 +259,7 @@
     "tests/queue.cpp",
     "tests/queue_win.cpp",
     "tests/radio06.cpp",
-    "tests/release_auth_host.cpp"
+    "tests/release_auth_host.cpp",
+    "tests/waterfx.cpp"
   ]
 }

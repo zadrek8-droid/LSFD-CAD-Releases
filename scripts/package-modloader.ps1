@@ -6,6 +6,7 @@ param(
   [string]$Engine11Config = "",
   [string]$Engine11Model = "",
   [string]$ApparatusAssets = "",
+  [string]$WaterAssets = "",
   [string]$LocalFirela = "",
   [string]$SevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
 )
@@ -38,6 +39,22 @@ foreach ($folder in 'Brand', 'Languages', 'Radio', 'Sounds') {
   Copy-Item -LiteralPath "$source/Resources/$folder" -Destination "$data/Resources" -Recurse
 }
 Copy-Item -LiteralPath "$repo/client/resources/MDT" -Destination "$data/Resources" -Recurse
+if ([version]$version -ge [version]'1.7.0') {
+  if (!$WaterAssets) { $WaterAssets = Join-Path $source 'Resources/WaterFX' }
+  $target = Join-Path $data 'Resources/WaterFX'
+  New-Item -ItemType Directory -Path $target -Force | Out-Null
+  $rows = @(Get-Content -LiteralPath "$repo/scripts/waterfx.sha256")
+  if ($rows.Count -ne 16) { throw 'Incomplete WaterFX asset manifest.' }
+  foreach ($line in $rows) {
+    if ($line -cnotmatch '^([a-f0-9]{64})  ([a-z_]+\.(?:dds|json|wfx))$') { throw 'Invalid WaterFX row.' }
+    $digest = $Matches[1]
+    $src = Join-Path $WaterAssets $Matches[2]
+    if ((Get-FileHash -LiteralPath $src).Hash -ne $digest) { throw "WaterFX mismatch in $src" }
+    Copy-Item -LiteralPath $src -Destination $target
+  }
+  Copy-Item -LiteralPath "$repo/docs/IRI_SYSTEM.md","$repo/docs/release-v$version.md" -Destination $client
+  Rename-Item -LiteralPath "$client/release-v$version.md" -NewName 'INSTALLATION.md'
+}
 foreach ($asset in 'overview.raw', 'radar.dxt') {
   Copy-Item -LiteralPath "$source/$asset" -Destination $data
 }
@@ -45,7 +62,9 @@ Copy-Item -LiteralPath $BassDll -Destination "$data/lib/lsfd_bass.dll"
 Copy-Item -LiteralPath $asi -Destination $client
 $installNotes = "$repo/docs/release-v$version.md"
 if (Test-Path -LiteralPath $installNotes -PathType Leaf) {
-  Copy-Item -LiteralPath $installNotes -Destination "$client/APPARATUS.md"
+  if ([version]$version -ge [version]'1.7.0') {
+    Copy-Item -LiteralPath "$repo/docs/release-v1.5.1.md" -Destination "$client/APPARATUS.md"
+  } else { Copy-Item -LiteralPath $installNotes -Destination "$client/APPARATUS.md" }
   Copy-Item -LiteralPath "$repo/PUMP_SYSTEM_GUIDE.md" -Destination $client
 }
 if ([version]$version -ge [version]'1.5.0') {

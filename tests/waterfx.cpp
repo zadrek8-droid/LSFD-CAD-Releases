@@ -1,0 +1,93 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include "../client/waterfx/dx9.h"
+#include <cassert>
+#include <cstdio>
+using namespace waterfx;
+
+static void physics(){
+  for(const auto &p:patterns){
+    const auto result=profile(p.angle);
+    assert(std::abs(result.core-p.core)<.0001f && std::abs(result.fog-p.fog)<.0001f);
+  }
+  Settings s;
+  s.budget=800;
+  Flow sim;
+  Pose nozzle{{0,0,1},{1,0,0}};
+  int rays=0;
+  auto trace=[&](Point,Point){++rays;return Plane{};};
+  sim.tick(s,nozzle,true,.025f,1,trace);
+  assert(!sim.pool.empty() && rays==4);
+  auto first=sim.pool.front();
+  nozzle.axis={0,1,0};
+  sim.tick(s,nozzle,true,.025f,1,trace);
+  assert(sim.pool.front().p.x>first.p.x && sim.pool.front().v.x>18);
+  assert(sim.pool.back().v.y>18);
+  sim.clear();
+  auto wall=[](Point,Point){return Plane{{0,.52f,0},{0,-1,0},true};};
+  bool impact=false;
+  for(int i=0;i<120;i++){
+    s.spread=2+i*.66f;
+    sim.tick(s,nozzle,true,.016f,1,wall);
+    assert(sim.pool.size()<=800);
+    for(auto &p:sim.pool){
+      assert(p.p.y<=.521f);
+      impact|=p.kind==Ground||p.kind==Crown;
+    }
+  }
+  assert(impact);
+  for(int i=0;i<125;i++)sim.tick(s,nozzle,false,.02f,1,wall);
+  assert(sim.pool.empty() && sim.rings.empty());
+  puts("Profiles, rotation, budgets, impacts and lifetime OK");
+}
+
+int main(int argc,char**argv){
+  physics();
+  assert(argc==2);
+  auto window=CreateWindowA("STATIC","WaterFX DX9 test",WS_POPUP,0,0,384,256,nullptr,nullptr,GetModuleHandle(nullptr),nullptr);
+  auto dx=Direct3DCreate9(D3D_SDK_VERSION);
+  assert(dx && window);
+  D3DPRESENT_PARAMETERS p{};
+  p.Windowed=TRUE;p.SwapEffect=D3DSWAPEFFECT_DISCARD;p.hDeviceWindow=window;
+  p.BackBufferWidth=384;p.BackBufferHeight=256;
+  p.EnableAutoDepthStencil=TRUE;p.AutoDepthStencilFormat=D3DFMT_D16;
+  IDirect3DDevice9 *d=nullptr;
+  assert(SUCCEEDED(dx->CreateDevice(0,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&p,&d)));
+  static GPU gpu;
+  Flow f;
+  Settings s;
+  Frame hand{{1,0,0},0,{0,1,0},0,{0,0,1},0,{0,0,.35f},0};
+  for(int q=0;q<=3;q++){
+    assert(gpu.load(d,std::string(argv[1])+"/",q));
+    assert(gpu.parts[0].mesh.size()==620*3);
+    s.quality=q;
+    f.tick(s,{hand.apply(gpu.local.origin),hand.rotate(gpu.local.axis)},true,.03f,1,[](Point,Point){return Plane{};});
+    for(auto z:{0.f,1.f}){
+      assert(SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0xff000000,z,0)));
+      d->SetRenderState(D3DRS_LIGHTING,TRUE);
+      d->SetRenderState(D3DRS_ZENABLE,FALSE);
+      assert(SUCCEEDED(d->BeginScene()));
+      gpu.draw(d,f,hand,s);
+      assert(SUCCEEDED(d->EndScene()));
+      DWORD v=0;d->GetRenderState(D3DRS_LIGHTING,&v);assert(v);
+      d->GetRenderState(D3DRS_ZENABLE,&v);assert(!v);
+      IDirect3DSurface9 *src=nullptr,*dst=nullptr;
+      assert(SUCCEEDED(d->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&src)));
+      D3DSURFACE_DESC desc;src->GetDesc(&desc);
+      assert(SUCCEEDED(d->CreateOffscreenPlainSurface(384,256,desc.Format,D3DPOOL_SYSTEMMEM,&dst,nullptr)));
+      assert(SUCCEEDED(d->GetRenderTargetData(src,dst)));
+      D3DLOCKED_RECT r;assert(SUCCEEDED(dst->LockRect(&r,nullptr,D3DLOCK_READONLY)));
+      int lit=0;
+      for(int y=0;y<256;y++)for(int x=0;x<384;x++)
+        if(((DWORD*)((BYTE*)r.pBits+r.Pitch*y))[x]&0xffffff)++lit;
+      printf("Level %d depth %.0f pixels %d\n",q,z,lit);
+      assert(z>0 ? lit>30 : lit==0);
+      dst->UnlockRect();dst->Release();src->Release();
+    }
+    gpu.reset();
+    assert(SUCCEEDED(d->Reset(&p)));
+  }
+  d->Release();dx->Release();DestroyWindow(window);
+  puts("DX9 assets, depth, state restore and four resets OK");
+}

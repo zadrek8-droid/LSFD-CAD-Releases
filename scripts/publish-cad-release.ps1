@@ -43,6 +43,15 @@ if ([version]$Version -ge [version]'1.1.0') {
     }
   }
 }
+if ([version]$Version -ge [version]'1.7.0') {
+  $folder = Join-Path $data 'Resources/WaterFX'
+  foreach ($record in Get-Content -LiteralPath "$PSScriptRoot/waterfx.sha256") {
+    $digest,$file = $record -split '  ',2
+    if ((Get-FileHash -LiteralPath (Join-Path $folder $file)).Hash -ne $digest) {
+      throw "Unapproved WaterFX asset $file"
+    }
+  }
+}
 $excluded = '(?i)(?:^|[\\/])(?:member-pass[^\\/]*|cad-access-token[^\\/]*|\.env[^\\/]*|logs?|cache|__pycache__|\.git|node_modules|crashdumps?)(?:[\\/]|$)|\.(?:blend\d?|log|tmp|bak|dmp|pdb|key|pem|pfx|cpp|ps1|py|sqlite(?:-wal|-shm)?|db)$'
 $files = @(Get-ChildItem -LiteralPath $distributionRoot -File -Recurse -Force |
   Where-Object {
