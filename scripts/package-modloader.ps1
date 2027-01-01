@@ -52,6 +52,19 @@ if ([version]$version -ge [version]'1.7.0') {
     if ((Get-FileHash -LiteralPath $src).Hash -ne $digest) { throw "WaterFX mismatch in $src" }
     Copy-Item -LiteralPath $src -Destination $target
   }
+  if ([version]$version -ge [version]'1.7.2') {
+    $originals = @{
+      'lsfd_hose_ribbed.dff' = '2cd3ad3b3cc51b254810801c86c287a229b1a20430e525a8c5e92a0b6d155f21'
+      'lsfd_hose_ribbed.txd' = '95bc998b3053a6a176628e580335a54ae1454a8faf3d993ed331b96bfee77589'
+    }
+    foreach ($name in $originals.Keys) {
+      $path = Join-Path $WaterAssets $name
+      if ((Get-FileHash -LiteralPath $path).Hash -ne $originals[$name]) {
+        throw "Unapproved WaterFX model asset $name"
+      }
+      Copy-Item -LiteralPath $path -Destination $target
+    }
+  }
   Copy-Item -LiteralPath "$repo/docs/IRI_SYSTEM.md","$repo/docs/release-v$version.md" -Destination $client
   Rename-Item -LiteralPath "$client/release-v$version.md" -NewName 'INSTALLATION.md'
 }

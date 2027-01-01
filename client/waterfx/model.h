@@ -1,0 +1,122 @@
+#pragma once
+#include "dx9.h"
+
+namespace waterfx {
+template<class Result,class... Args>
+inline Result rw(unsigned address,Args... args){
+  return reinterpret_cast<Result(__cdecl*)(Args...)>(address)(args...);
+}
+struct Attachment {
+  Point offset{}, angles{};
+  float scale=1;
+  Frame apply(const Frame &bone) const {
+    const float x=angles.x*tau/360, y=angles.y*tau/360, z=angles.z*tau/360;
+    const float a=std::cos(x),b=std::sin(x),c=std::cos(y),d=std::sin(y),e=std::cos(z),f=std::sin(z);
+    return {bone.rotate({c*e,c*f,-d})*scale,0,
+            bone.rotate({b*d*e-a*f,b*d*f+a*e,b*c})*scale,0,
+            bone.rotate({a*d*e+b*f,a*d*f-b*e,a*c})*scale,0,bone.apply(offset),0};
+  }
+};
+struct NozzleAsset {
+  void *dict=nullptr,*clump=nullptr;
+  unsigned geometries=0,atomics=0;
+  unsigned submissions=0;
+  float radius=0;
+  std::string error="Not loaded";
+  std::string path;
+  bool attempted=false;
+  struct Sphere {Point center;float radius;};
+  void clear(){
+    if(clump)rw<int>(0x74A310,clump);
+    if(dict)rw<int>(0x7F36A0,dict);
+    clump=dict=nullptr;
+    attempted=false;geometries=atomics=submissions=0;radius=0;
+  }
+
+  static std::vector<char> stock(const char *name){
+    std::ifstream img("models/gta3.img",std::ios::binary);
+    char magic[4];uint32_t count=0;
+    if(!img.read(magic,4).read((char*)&count,4)||memcmp(magic,"VER2",4)||count>100000)return {};
+    struct Entry {uint32_t sector;uint16_t sectors,archive;char name[24];};
+    static_assert(sizeof(Entry)==32);
+    for(uint32_t i=0;i<count;i++){
+      Entry row{};
+      if(!img.read((char*)&row,sizeof row))return {};
+      if(strncmp(name,row.name,sizeof row.name))continue;
+      const auto sectors=row.sectors?row.sectors:row.archive;
+      if(!sectors||sectors>512)return {};
+      std::vector<char> bytes(sectors*2048u);
+      img.seekg(uint64_t(row.sector)*2048);
+      if(img.read(bytes.data(),bytes.size()))return bytes;
+      return {};
+    }
+    return {};
+  }
+
+  static void *read(const std::string &path,bool vanilla,const char *name,unsigned type,unsigned loader){
+    struct Memory {const void *start;unsigned length;};
+    auto bytes=vanilla?stock(name):std::vector<char>{};
+    if(vanilla&&bytes.empty())return nullptr;
+    Memory memory{bytes.data(),unsigned(bytes.size())};
+    const void *source=vanilla?static_cast<const void*>(&memory):path.c_str();
+    // rwSTREAMMEMORY / rwSTREAMFILENAME, rwSTREAMREAD.
+    void *stream=rw<void*>(0x7ECEF0,vanilla?3:2,1,source);
+    if(!stream)return nullptr;
+    void *result=nullptr;
+    if(rw<int>(0x7ED2D0,stream,type,static_cast<unsigned*>(nullptr),static_cast<unsigned*>(nullptr)))
+      result=rw<void*>(loader,stream);
+    rw<int>(0x7ECE20,stream,static_cast<void*>(nullptr));
+    return result;
+  }
+
+  static void *__cdecl inspect(void *atomic,void *data){
+    auto &asset=*static_cast<NozzleAsset*>(data);
+    ++asset.atomics;
+    if(*reinterpret_cast<void**>(static_cast<BYTE*>(atomic)+0x18))++asset.geometries;
+    return atomic;
+  }
+  bool load(const std::string &base,bool vanilla){
+    if(attempted)return clump&&geometries;
+    attempted=true;
+    path=vanilla?"models/gta3.img (bat.dff + bat.txd)":base+"lsfd_hose_ribbed";
+    dict=read(base+"lsfd_hose_ribbed.txd",vanilla,"bat.txd",0x16,0x804C30);
+    if(!dict){error="TXD stream read failed";return false;}
+    auto previous=rw<void*>(0x7F3A90);
+    rw<void*>(0x7F3A70,dict);
+    clump=read(base+"lsfd_hose_ribbed.dff",vanilla,"bat.dff",0x10,0x74B420);
+    rw<void*>(0x7F3A70,previous);
+    if(!clump){error="DFF clump stream read failed";return false;}
+    rw<void*>(0x749B70,clump,inspect,this);
+    error=geometries?"":"No renderable geometry";
+    return geometries!=0;
+  }
+  static void *__cdecl bounds(void *atomic,void *data){
+    auto &asset=*static_cast<NozzleAsset*>(data);
+    auto sphere=rw<const Sphere*>(0x749330,atomic);
+    if(sphere)asset.radius=std::max(asset.radius,sphere->radius);
+    return atomic;
+  }
+  void submit(Frame pose){
+    if(!clump||!geometries)return;
+    // The clump root is RwObject.parent. Keep RW in charge of dirty-frame synchronization.
+    void *frame=*reinterpret_cast<void**>(static_cast<BYTE*>(clump)+4);
+    if(!frame){error="Clump has no root frame";return;}
+    rw<Frame*>(0x7F18A0,&pose);
+    rw<void*>(0x7F0F70,frame,&pose,0);
+    rw<void*>(0x7F0990,frame);
+    radius=0;
+    rw<void*>(0x749B70,clump,bounds,this);
+
+    // These states are cached by RenderWare. Restore through the same API.
+    constexpr unsigned states[]={D3DRS_COLORWRITEENABLE,D3DRS_ZENABLE,D3DRS_ZWRITEENABLE};
+    constexpr unsigned values[]={15,D3DZB_TRUE,TRUE};
+    unsigned saved[3]{};
+    for(int i=0;i<3;i++){
+      rw<void>(0x7FC320,states[i],&saved[i]);
+      rw<void>(0x7FC2D0,states[i],values[i]);
+    }
+    if(rw<void*>(0x749B20,clump))++submissions;
+    for(int i=0;i<3;i++)rw<void>(0x7FC2D0,states[i],saved[i]);
+  }
+};
+} // namespace waterfx

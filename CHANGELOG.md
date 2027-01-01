@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.2
+
+- Carga nativa del pit?n y acoplamiento tras el dibujo del personaje. A?ade cuatro pruebas y ajuste local de la transformaci?n. [Notas de versi?n](docs/release-v1.7.2.md).
+
 ## LSFD CAD V1.7.1
 
 - Corrige estados de dibujo y matrices de WaterFX. Studio incorpora controles de diagn?stico. [Notas de versi?n](docs/release-v1.7.1.md).

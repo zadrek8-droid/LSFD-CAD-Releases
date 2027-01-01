@@ -52,6 +52,13 @@ if ([version]$Version -ge [version]'1.7.0') {
     }
   }
 }
+if ([version]$Version -ge [version]'1.7.2') {
+  foreach ($name in 'lsfd_hose_ribbed.dff','lsfd_hose_ribbed.txd') {
+    if (!(Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf)) {
+      throw "Missing WaterFX model asset $name"
+    }
+  }
+}
 $excluded = '(?i)(?:^|[\\/])(?:member-pass[^\\/]*|cad-access-token[^\\/]*|\.env[^\\/]*|logs?|cache|__pycache__|\.git|node_modules|crashdumps?)(?:[\\/]|$)|\.(?:blend\d?|log|tmp|bak|dmp|pdb|key|pem|pfx|cpp|ps1|py|sqlite(?:-wal|-shm)?|db)$'
 $files = @(Get-ChildItem -LiteralPath $distributionRoot -File -Recurse -Force |
   Where-Object {

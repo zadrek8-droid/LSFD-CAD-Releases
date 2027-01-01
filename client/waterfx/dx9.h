@@ -43,7 +43,7 @@ struct GPU {
     for(int i=0;i<height && in;i++)in.read((char*)locked.pBits+locked.Pitch*i,width*4);
     return SUCCEEDED(tex->UnlockRect(mip)) && bool(in);
   }
-  bool load(IDirect3DDevice9 *d,const std::string &base,int q){
+  bool load(IDirect3DDevice9 *d,const std::string &base,int q,bool fixtureModel=true){
     reset();
     batch.reserve(capacity);
     loading="nozzle.wfx";
@@ -51,7 +51,7 @@ struct GPU {
     DWORD tag=0,count=0;
     model.read((char*)&tag,4).read((char*)&local,sizeof local).read((char*)&count,4);
     if(!model||tag!=0x31584657||count!=4||!(std::abs(len(local.axis)-1)<.001f))return false;
-    for(auto &part:parts){
+    if(fixtureModel)for(auto &part:parts){
       UINT w=0,h=0,n=0;
       model.read((char*)&w,4).read((char*)&h,4).read((char*)&n,4);
       if(!model||!n||n>10000||n%3||w!=h||(w!=256&&w!=128))return false;
@@ -161,7 +161,7 @@ struct GPU {
     batch.insert(batch.end(),{a,b,e,a,e,d});
   }
   void draw(IDirect3DDevice9 *d,const Flow &flow,const Frame &hand,const Settings &s,
-            const D3DMATRIX *worldView=nullptr,const D3DMATRIX *worldProjection=nullptr){
+            const D3DMATRIX *worldView=nullptr,const D3DMATRIX *worldProjection=nullptr,bool fixtureModel=true){
     draws=0;drawError=S_OK;
     D3DMATRIX view{};
     if(worldView)view=*worldView;
@@ -199,7 +199,7 @@ struct GPU {
     stage(D3DTSS_COLOROP,D3DTOP_MODULATE);stage(D3DTSS_ALPHAOP,D3DTOP_MODULATE);
     for(auto k:{D3DSAMP_MAGFILTER,D3DSAMP_MINFILTER,D3DSAMP_MIPFILTER})d->SetSamplerState(0,k,D3DTEXF_LINEAR);
     for(auto k:{D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV})d->SetSamplerState(0,k,D3DTADDRESS_WRAP);
-    for(auto &part:parts){
+    if(fixtureModel)for(auto &part:parts){
       for(auto &v:part.mesh){
         auto n=hand.rotate(v.n);
         float light=.66f+.32f*dot(n,{-.4f,.3f,.82f});

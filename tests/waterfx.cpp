@@ -94,6 +94,9 @@ int main(int argc,char**argv){
     gpu.reset();
     assert(SUCCEEDED(d->Reset(&p)));
   }
+  assert(gpu.load(d,std::string(argv[1])+"/",2,false));
+  assert(!gpu.parts[0].tex);
+  gpu.reset();
   d->Release();dx->Release();DestroyWindow(window);
   puts("DX9 assets, depth, state restore and four resets OK");
 }

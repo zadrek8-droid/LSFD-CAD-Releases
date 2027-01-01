@@ -1,5 +1,5 @@
 #pragma once
-#include "dx9.h"
+#include "model.h"
 namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
@@ -21,9 +21,81 @@ inline void status(const char *value){
   }
 }
 template<class T> T &field(BYTE *base,int n){return *reinterpret_cast<T*>(base+n);}
+inline Attachment attachment;
+inline NozzleAsset customNozzle,vanillaNozzle;
+inline bool attachmentDiagnostics=false,showOutlet=false,boneValid=false;
+inline int attachmentTest=3;
+inline Point modelPosition{},outletPosition{};
+inline ImVec2 axisScreen[4]{},outletScreen[2]{};
+inline bool axesOnscreen=false,outletOnscreen=false;
+inline ULONGLONG lastModelPass=0;
+inline bool pedRenderHook=false;
+inline void readAttachment(){
+  std::ifstream file(root+"waterfx-transform.json");
+  if(!file)return;
+  try {
+    auto data=J::parse(file);
+    auto offset=data.at("position").get<std::array<float,3>>();
+    auto angles=data.at("rotation").get<std::array<float,3>>();
+    for(float &v:offset)v=std::clamp(v,-2.f,2.f);
+    for(float &v:angles)v=std::clamp(v,-180.f,180.f);
+    attachment={{offset[0],offset[1],offset[2]},{angles[0],angles[1],angles[2]},
+      std::clamp(data.at("scale").get<float>(),.05f,4.f)};
+  }catch(const J::exception &){
+    cadlog::event(cadlog::Level::Warning,"WaterFX","Invalid waterfx-transform.json");
+  }
+}
+inline void saveAttachment(){
+  const std::string path=root+"waterfx-transform.json",temp=path+".new";
+  const auto &a=attachment;
+  std::ofstream file(temp);
+  file<<J{{"position",{a.offset.x,a.offset.y,a.offset.z}},
+          {"rotation",{a.angles.x,a.angles.y,a.angles.z}},{"scale",a.scale}}.dump(2);
+  file.close();
+  message=file && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
+    ?"Transform saved":"Transform could not be saved";
+}
+inline void attachmentPanel(){
+  if(!I::CollapsingHeader("WaterFX Diagnostics"))return;
+  I::Checkbox("Enable attachment tests",&attachmentDiagnostics);
+  if(!attachmentDiagnostics)return;
+  I::Combo("Test",&attachmentTest,"A - Vanilla Object\0B - Custom Model World Render\0C - Bone Attachment\0D - Complete Nozzle\0");
+  I::Checkbox("Show outlet marker",&showOutlet);
+  I::SliderFloat3("Position X/Y/Z",&attachment.offset.x,-2,2);
+  I::SliderFloat3("Rotation X/Y/Z",&attachment.angles.x,-180,180);
+  I::SliderFloat("Scale",&attachment.scale,.05f,4.f);
+  if(I::Button("Reset Transform"))attachment={};
+  I::SameLine();
+  if(I::Button("Save Transform"))saveAttachment();
+  const auto &asset=attachmentTest==0?vanillaNozzle:customNozzle;
+  I::TextWrapped("Resource path: %s",asset.path.empty()?"Waiting for equip":asset.path.c_str());
+  I::Text("DFF loaded: %s | TXD loaded: %s",asset.clump?"yes":"no",asset.dict?"yes":"no");
+  I::Text("Clump valid: %s | Model instance valid: %s",asset.clump?"yes":"no",asset.geometries?"yes":"no");
+  I::Text("Geometry count: %u | Atomic count: %u",asset.geometries,asset.atomics);
+  I::Text("Bone matrix valid: %s | Scale: %.3f | Sphere radius: %.3f",boneValid?"yes":"no",attachment.scale,asset.radius);
+  I::Text("World position: %.3f, %.3f, %.3f",modelPosition.x,modelPosition.y,modelPosition.z);
+  I::Text("Emitter position: %.3f, %.3f, %.3f",outletPosition.x,outletPosition.y,outletPosition.z);
+  I::Text("Render callback: %s | Submissions: %u",
+    !pedRenderHook?"unavailable":lastModelPass&&GetTickCount64()-lastModelPass<1000?"active":"waiting",asset.submissions);
+  I::TextWrapped("Last error: %s",asset.error.empty()?"None reported":asset.error.c_str());
+}
+inline void attachmentMarkers(){
+  if(!equipped||!attachmentDiagnostics||!lastModelPass||GetTickCount64()-lastModelPass>500)return;
+  auto *draw=I::GetForegroundDrawList();
+  if(attachmentTest==2&&axesOnscreen){
+    draw->AddCircleFilled(axisScreen[0],4,IM_COL32_WHITE);
+    for(int i=0;i<3;i++)draw->AddLine(axisScreen[0],axisScreen[i+1],
+      i==0?IM_COL32(255,70,70,255):i==1?IM_COL32(90,255,110,255):IM_COL32(95,185,255,255),3);
+  }
+  if(showOutlet&&outletOnscreen&&(attachmentTest==1||attachmentTest==3)){
+    draw->AddCircleFilled(outletScreen[0],4,IM_COL32(255,195,60,255));
+    draw->AddLine(outletScreen[0],outletScreen[1],IM_COL32(255,195,60,255),2);
+  }
+}
 inline void readSettings(){
   if(loaded)return;
   loaded=true;
+  readAttachment();
   std::ifstream file(root+"waterfx.json");
   if(!file)return;
   try{
@@ -75,6 +147,7 @@ inline void studio(){
     I::Text("Part. %u | Draw calls %u | HRESULT %08lX",unsigned(flow.pool.size()),gpu.draws,(unsigned long)gpu.drawError);
     I::Text("Animation %s | Spray %s",assoc?"active":"pending",firing?"on":"off");
   }
+  attachmentPanel();
   I::PopID();
 }
 inline void hud(){
@@ -151,7 +224,8 @@ inline void stop(){
   }
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
   equipped=firing=false;wheel=0;narrow=false;nextAnim=lastDraw=0;
-  flow.clear();gpu.reset();
+  flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
+  boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
 }
 inline void maintainAnim(ULONGLONG now){
   if(now<nextAnim)return;
@@ -207,7 +281,7 @@ inline void update(){
   if(!equipped){pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;}
   if(gpu.level!=settings.quality){
     bool ok=false;
-    try{ok=gpu.load(device,root+"Resources/WaterFX/",settings.quality);}catch(const std::bad_alloc&){}
+    try{ok=gpu.load(device,root+"Resources/WaterFX/",settings.quality,false);}catch(const std::bad_alloc&){}
     if(!ok){
       message=std::string("WaterFX load failed: ")+gpu.loading;
       cadlog::event(cadlog::Level::Warning,"WaterFX",message);
@@ -219,6 +293,7 @@ inline void update(){
   auto delta=wheel.exchange(0);auto straight=narrow.exchange(false);
   if(allowed)settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
   firing=allowed && GetAsyncKeyState(VK_LBUTTON)<0;
+  attachmentMarkers();
   hud();
 }
 inline Plane collide(Point from,Point to){
@@ -232,6 +307,65 @@ inline Plane collide(Point from,Point to){
   }
   return {};
 }
+inline bool readHand(Frame &bone){
+  auto *hierarchy=rw<void*>(0x734A40,clumpOwner);
+  if(!hierarchy)return false;
+  const int index=rw<int>(0x7C51A0,hierarchy,24);
+  auto *matrices=rw<Frame*>(0x7C5120,hierarchy);
+  if(!matrices||index<0||index>=128)return false;
+  bone=matrices[index];
+  const auto valid=[](Point v){return len(v)>.5f&&len(v)<1.5f;};
+  return valid(bone.x)&&valid(bone.y)&&valid(bone.z)&&
+    std::isfinite(bone.pos.x)&&std::isfinite(bone.pos.y)&&std::isfinite(bone.pos.z);
+}
+inline bool projectMarker(Point point,ImVec2 &out){
+  Point screen{};
+  float width=0,height=0;
+  if(!rw<bool>(0x70CE30,&point,&screen,&width,&height,true,true))return false;
+  out={screen.x,screen.y};
+  return true;
+}
+inline void (__thiscall *renderPed)(BYTE *);
+inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
+  renderPed(ped);
+  if(!equipped||ped!=pedOwner||field<BYTE*>(ped,0x18)!=clumpOwner||
+     !(field<float>(ped,0x540)>0)||(ped[0x46D]&1))return;
+  lastModelPass=GetTickCount64();
+  const int test=attachmentDiagnostics?attachmentTest:3;
+  Frame bone{};
+  boneValid=readHand(bone);
+  if(test!=1&&!boneValid)return;
+  Frame model=attachment.apply(bone);
+  if(test==1){
+    const auto *pedWorld=field<Frame*>(ped,0x14);
+    if(!pedWorld)return;
+    model={{1,0,0},0,{0,1,0},0,{0,0,1},0,pedWorld->pos+pedWorld->x*1.25f+Point{0,0,1.35f},0};
+  }
+  modelPosition=model.pos;
+  const Point outlet{.24095780f,.07916281f,.15479086f},direction{.75880384f,.55485731f,.34110132f};
+  outletPosition=model.apply(outlet);
+  if(test==2){
+    axesOnscreen=projectMarker(bone.pos,axisScreen[0])&&
+      projectMarker(bone.pos+bone.x*.24f,axisScreen[1])&&
+      projectMarker(bone.pos+bone.y*.24f,axisScreen[2])&&
+      projectMarker(bone.pos+bone.z*.24f,axisScreen[3]);
+    return;
+  }
+  if(attachmentDiagnostics&&showOutlet){
+    outletOnscreen=projectMarker(outletPosition,outletScreen[0])&&
+      projectMarker(outletPosition+unit(model.rotate(direction))*.4f,outletScreen[1]);
+  }
+  auto &asset=test==0?vanillaNozzle:customNozzle;
+  if(!asset.attempted){
+    const bool ok=asset.load(root+"Resources/WaterFX/",test==0);
+    cadlog::event(ok?cadlog::Level::Info:cadlog::Level::Warning,"WaterFX",
+      ok?"RenderWare nozzle loaded: "+asset.path:asset.error+" | "+asset.path);
+  }
+  const bool first=asset.submissions==0;
+  asset.submit(model);
+  if(first&&asset.submissions)
+    cadlog::event(cadlog::Level::Info,"WaterFX","First nozzle submission | "+asset.path);
+}
 inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
@@ -240,13 +374,9 @@ inline void __cdecl world(){
   if(findPed()!=pedOwner||
      !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
      field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;
-  auto *h=reinterpret_cast<void*(__cdecl*)(void*)>(0x734A40)(clumpOwner);
-  if(!h){status("No skin hierarchy");return;}
-  int slot=reinterpret_cast<int(__cdecl*)(void*,int)>(0x7C51A0)(h,24);
-  auto *bones=reinterpret_cast<Frame*(__cdecl*)(void*)>(0x7C5120)(h);
-  if(!bones||slot<0||slot>=128){status("Right hand matrix unavailable");return;}
-  Frame hand=bones[slot];
-  if(!(len(hand.x)>.5f && len(hand.x)<1.5f)){status("Invalid hand transform");return;}
+  Frame bone{};
+  if(!readHand(bone)){status("Right hand matrix unavailable");return;}
+  Frame hand=attachment.apply(bone);
   Pose pose{hand.apply(gpu.local.origin),unit(hand.rotate(gpu.local.axis))};
   auto now=GetTickCount64();
   float dt=lastDraw?float(now-lastDraw)*.001f:.016f;lastDraw=now;
@@ -262,10 +392,13 @@ inline void __cdecl world(){
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
   flow.tick(settings,pose,firing && controls(),dt,lod,collide);
-  gpu.draw(device,flow,hand,settings,&v,&projection);
+  gpu.draw(device,flow,hand,settings,&v,&projection,false);
   status(FAILED(gpu.drawError)?"DX9 DrawPrimitive failed":gpu.draws?"World pass drew WaterFX":"World pass did not draw");
 }
 inline bool install(){
+  pedRenderHook=MH_CreateHook(reinterpret_cast<void*>(0x5E7680),
+                     reinterpret_cast<void*>(renderPedWithNozzle),reinterpret_cast<void**>(&renderPed))==MH_OK;
+  if(!pedRenderHook)cadlog::event(cadlog::Level::Warning,"WaterFX","Ped render hook unavailable");
   worldReady=MH_CreateHook(reinterpret_cast<void*>(0x733F10),reinterpret_cast<void*>(world),
                          reinterpret_cast<void**>(&fading))==MH_OK;
   return worldReady;
