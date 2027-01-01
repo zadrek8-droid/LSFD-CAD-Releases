@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.1
+
+- Corrige estados de dibujo y matrices de WaterFX. Studio incorpora controles de diagn?stico. [Notas de versi?n](docs/release-v1.7.1.md).
+
 ## LSFD CAD V1.7.0
 
 - Añade el comando local `/waterfx`, el pitón acoplado a la mano derecha y la animación parcial en bucle `CHAINSAW:csaw_part`.

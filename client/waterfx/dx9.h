@@ -23,6 +23,12 @@ struct GPU {
   std::array<std::array<DWORD,128*128>,4> fields{};
   std::vector<Vertex> batch;
   int level=-1;
+  bool debug=false, markers=true, opaque=true;
+  bool visible[LayerCount]{true,true,true,true,true,true,true};
+  bool coreVisible=true;
+  unsigned draws=0;
+  HRESULT drawError=S_OK;
+  const char *loading="Idle";
   static constexpr UINT capacity=8192*6;
   template<class T> static void drop(T *&p){if(p)p->Release();p=nullptr;}
   void reset(){
@@ -40,6 +46,7 @@ struct GPU {
   bool load(IDirect3DDevice9 *d,const std::string &base,int q){
     reset();
     batch.reserve(capacity);
+    loading="nozzle.wfx";
     std::ifstream model(base+"nozzle.wfx",std::ios::binary);
     DWORD tag=0,count=0;
     model.read((char*)&tag,4).read((char*)&local,sizeof local).read((char*)&count,4);
@@ -57,6 +64,7 @@ struct GPU {
       "surface_splash","ground_impact","breakup","mist_expansion",
       "water_core","water_turbulence","water_distortion","water_normal"};
     for(int i=0;i<LayerCount+4;i++){
+      loading=files[i];
       std::ifstream file(base+files[i]+".dds",std::ios::binary);
       DWORD head[32]{};
       int w=i<LayerCount?2048:1024;
@@ -73,8 +81,10 @@ struct GPU {
           D3DPOOL_MANAGED,&atlas[i],nullptr)))return false;
       for(int k=0;k<mips;k++,w/=2)if(!readPixels(file,atlas[i],k,w,w))return false;
     }
+    loading="DX9 vertex buffer / state block";
     if(FAILED(d->CreateVertexBuffer(capacity*sizeof(Vertex),D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
           0,D3DPOOL_DEFAULT,&vb,nullptr))||FAILED(d->CreateStateBlock(D3DSBT_ALL,&state)))return false;
+    loading="Ready";
     level=q;
     return true;
   }
@@ -86,7 +96,8 @@ struct GPU {
       memcpy(dst,batch.data(),bytes);
       if(SUCCEEDED(vb->Unlock())){
         d->SetTexture(0,tex);d->SetStreamSource(0,vb,0,sizeof(Vertex));
-        d->DrawPrimitive(D3DPT_TRIANGLELIST,0,UINT(batch.size()/3));
+        const auto result=d->DrawPrimitive(D3DPT_TRIANGLELIST,0,UINT(batch.size()/3));
+        if(SUCCEEDED(result))++draws;else drawError=result;
       }
     }
     batch.clear();
@@ -149,10 +160,13 @@ struct GPU {
            e{o+x*w+y*h,c,u+edge,v+edge};
     batch.insert(batch.end(),{a,b,e,a,e,d});
   }
-  void draw(IDirect3DDevice9 *d,const Flow &flow,const Frame &hand,const Settings &s){
+  void draw(IDirect3DDevice9 *d,const Flow &flow,const Frame &hand,const Settings &s,
+            const D3DMATRIX *worldView=nullptr,const D3DMATRIX *worldProjection=nullptr){
+    draws=0;drawError=S_OK;
     D3DMATRIX view{};
+    if(worldView)view=*worldView;
     IDirect3DSurface9 *depth=nullptr;
-    if(level<0 || FAILED(d->GetTransform(D3DTS_VIEW,&view)) ||
+    if(level<0 || (!worldView && FAILED(d->GetTransform(D3DTS_VIEW,&view))) ||
        FAILED(d->GetDepthStencilSurface(&depth))||!depth)return;
     depth->Release();
     Point right{view._11,view._21,view._31},up{view._12,view._22,view._32},
@@ -162,9 +176,14 @@ struct GPU {
     struct Restore{IDirect3DStateBlock9 *s;~Restore(){s->Apply();}} restore{state};
     D3DMATRIX world{};world._11=world._22=world._33=world._44=1;
     d->SetTransform(D3DTS_WORLD,&world);
+    if(worldView)d->SetTransform(D3DTS_VIEW,worldView);
+    if(worldProjection)d->SetTransform(D3DTS_PROJECTION,worldProjection);
+    d->SetStreamSourceFreq(0,1);
     d->SetVertexShader(nullptr);d->SetPixelShader(nullptr);
     d->SetFVF(D3DFVF_XYZ|D3DFVF_DIFFUSE|D3DFVF_TEX1);
     auto rs=[&](D3DRENDERSTATETYPE k,DWORD val){d->SetRenderState(k,val);};
+    rs(D3DRS_COLORWRITEENABLE,15);rs(D3DRS_MULTISAMPLEMASK,0xffffffff);
+    rs(D3DRS_SRGBWRITEENABLE,FALSE);d->SetSamplerState(0,D3DSAMP_SRGBTEXTURE,FALSE);
     rs(D3DRS_LIGHTING,0);rs(D3DRS_FOGENABLE,0);rs(D3DRS_CULLMODE,D3DCULL_NONE);
     rs(D3DRS_ZENABLE,D3DZB_TRUE);rs(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);rs(D3DRS_ZWRITEENABLE,TRUE);
     rs(D3DRS_SCISSORTESTENABLE,FALSE);rs(D3DRS_DEPTHBIAS,0);rs(D3DRS_SLOPESCALEDEPTHBIAS,0);
@@ -190,13 +209,34 @@ struct GPU {
     }
     rs(D3DRS_ZWRITEENABLE,FALSE);rs(D3DRS_ALPHABLENDENABLE,TRUE);
     stage(D3DTSS_COLOROP,D3DTOP_SELECTARG2);stage(D3DTSS_ALPHAOP,D3DTOP_SELECTARG2);
-    stream(flow,eye,s);flush(d,nullptr);
+    if(!debug||coreVisible){stream(flow,eye,s);flush(d,nullptr);}
+    if(debug && markers){
+      rs(D3DRS_ALPHABLENDENABLE,FALSE);
+      const auto origin=hand.apply(local.origin), tip=origin+hand.rotate(local.axis)*.65f;
+      const DWORD green=0xff39ff9a, yellow=0xffffc354;
+      batch.insert(batch.end(),{{origin-right*.055f-up*.042f,green,0,0},
+        {origin+right*.055f-up*.042f,green,0,0},{origin+up*.06f,green,0,0},
+        {origin-up*.018f,yellow,0,0},{origin+up*.018f,yellow,0,0},{tip,yellow,0,0}});
+      flush(d,nullptr);
+      rs(D3DRS_ALPHABLENDENABLE,TRUE);
+    }
     stage(D3DTSS_COLOROP,D3DTOP_MODULATE);stage(D3DTSS_ALPHAOP,D3DTOP_MODULATE);
     for(auto k:{D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV})d->SetSamplerState(0,k,D3DTADDRESS_CLAMP);
     for(auto layer:{MistBloom,Mist,Break,Streak,Drops,Ground,Crown}){
-      for(auto &p:flow.pool)if(p.kind==layer && dot(p.p-eye,look)>-.3f && len(p.p-eye)<s.range+12)
-        sprite(p,right,up,s.opacity*sat(5*(1-p.travel/s.range)));
-      flush(d,atlas[layer]);
+      if(debug&&!visible[layer])continue;
+      if(debug&&opaque){
+        rs(D3DRS_ALPHABLENDENABLE,FALSE);
+        stage(D3DTSS_COLOROP,D3DTOP_SELECTARG2);stage(D3DTSS_ALPHAOP,D3DTOP_SELECTARG2);
+      }
+      for(auto &p:flow.pool)if(p.kind==layer && dot(p.p-eye,look)>-.3f && len(p.p-eye)<s.range+12){
+        if(debug&&opaque){
+          float radius=std::clamp(p.r,.015f,.045f);
+          DWORD color=p.kind==Mist?0xff89bbff:0xfffcbb53;
+          batch.insert(batch.end(),{{p.p-right*radius,color,0,0},
+            {p.p+right*radius,color,0,0},{p.p+up*radius,color,0,0}});
+        }else sprite(p,right,up,s.opacity*sat(5*(1-p.travel/s.range)));
+      }
+      flush(d,debug&&opaque?nullptr:atlas[layer]);
     }
   }
 };

@@ -11,6 +11,15 @@ inline std::atomic_bool narrow{false};
 inline BYTE *pedOwner=nullptr,*clumpOwner=nullptr,*assoc=nullptr,*sessionOwner=nullptr;
 inline ULONGLONG nextAnim=0,lastDraw=0;
 inline std::string message;
+inline const char *passStatus="Waiting for world pass";
+inline const char *loggedStatus=nullptr;
+inline void status(const char *value){
+  passStatus=value;
+  if(gpu.debug && loggedStatus!=value){
+    loggedStatus=value;
+    cadlog::event(cadlog::Level::Info,"WaterFX",value);
+  }
+}
 template<class T> T &field(BYTE *base,int n){return *reinterpret_cast<T*>(base+n);}
 inline void readSettings(){
   if(loaded)return;
@@ -53,6 +62,19 @@ inline void studio(){
   if(I::Button("Restore defaults"))settings={};
   I::SameLine();if(I::Button("Save JSON"))saveSettings();
   if(!message.empty())I::TextWrapped("%s",message.c_str());
+  if(I::Checkbox("Visibility diagnostics",&gpu.debug))loggedStatus=nullptr;
+  if(gpu.debug){
+    I::Checkbox("Emitter and direction",&gpu.markers);
+    I::Checkbox("Opaque particles",&gpu.opaque);
+    I::Checkbox("Water core",&gpu.coreVisible);
+    const char *layers[]={"Primary drops","Streaks","Fine mist","Surface crown","Ground impact","Breakup","Mist expansion"};
+    for(int i=0;i<LayerCount;i++)I::Checkbox(layers[i],&gpu.visible[i]);
+    I::Text("Pass: %s",passStatus);
+    I::Text("Resources: %s",gpu.loading);
+    I::TextUnformatted("Fixed-function DX9 (no HLSL shaders)");
+    I::Text("Part. %u | Draw calls %u | HRESULT %08lX",unsigned(flow.pool.size()),gpu.draws,(unsigned long)gpu.drawError);
+    I::Text("Animation %s | Spray %s",assoc?"active":"pending",firing?"on":"off");
+  }
   I::PopID();
 }
 inline void hud(){
@@ -186,13 +208,17 @@ inline void update(){
   if(gpu.level!=settings.quality){
     bool ok=false;
     try{ok=gpu.load(device,root+"Resources/WaterFX/",settings.quality);}catch(const std::bad_alloc&){}
-    if(!ok){stop();message="WaterFX asset or video memory error";flash(message);return;}
+    if(!ok){
+      message=std::string("WaterFX load failed: ")+gpu.loading;
+      cadlog::event(cadlog::Level::Warning,"WaterFX",message);
+      stop();flash(message);return;
+    }
   }
   maintainAnim(GetTickCount64());
   bool allowed=controls();
   auto delta=wheel.exchange(0);auto straight=narrow.exchange(false);
   if(allowed)settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
-  firing=allowed && assoc && GetAsyncKeyState(VK_LBUTTON)<0;
+  firing=allowed && GetAsyncKeyState(VK_LBUTTON)<0;
   hud();
 }
 inline Plane collide(Point from,Point to){
@@ -209,25 +235,35 @@ inline Plane collide(Point from,Point to){
 inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
-  if(!equipped||gpu.level<0||!device||!backbuffer(device)||findPed()!=pedOwner||
+  if(!equipped||gpu.level<0||!device)return;
+  if(!backbuffer(device)){status("World target is not the backbuffer");return;}
+  if(findPed()!=pedOwner||
      !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
      field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;
   auto *h=reinterpret_cast<void*(__cdecl*)(void*)>(0x734A40)(clumpOwner);
-  if(!h)return;
+  if(!h){status("No skin hierarchy");return;}
   int slot=reinterpret_cast<int(__cdecl*)(void*,int)>(0x7C51A0)(h,24);
   auto *bones=reinterpret_cast<Frame*(__cdecl*)(void*)>(0x7C5120)(h);
-  if(!bones||slot<0||slot>=128)return;
+  if(!bones||slot<0||slot>=128){status("Right hand matrix unavailable");return;}
   Frame hand=bones[slot];
-  if(!(len(hand.x)>.5f && len(hand.x)<1.5f))return;
+  if(!(len(hand.x)>.5f && len(hand.x)<1.5f)){status("Invalid hand transform");return;}
   Pose pose{hand.apply(gpu.local.origin),unit(hand.rotate(gpu.local.axis))};
   auto now=GetTickCount64();
   float dt=lastDraw?float(now-lastDraw)*.001f:.016f;lastDraw=now;
   D3DMATRIX v{};
-  if(FAILED(device->GetTransform(D3DTS_VIEW,&v)))return;
+  D3DMATRIX projection{};
+  using ReadTransform=void(__cdecl*)(unsigned,void*);
+  const auto read=reinterpret_cast<ReadTransform>(0x7FA4F0);
+  read(D3DTS_VIEW,&v);
+  read(D3DTS_PROJECTION,&projection);
+  if(!(len({v._13,v._23,v._33})>.5f) || !(std::abs(projection._11)>.001f)){
+    status("Invalid RenderWare camera matrices");return;
+  }
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
   flow.tick(settings,pose,firing && controls(),dt,lod,collide);
-  gpu.draw(device,flow,hand,settings);
+  gpu.draw(device,flow,hand,settings,&v,&projection);
+  status(FAILED(gpu.drawError)?"DX9 DrawPrimitive failed":gpu.draws?"World pass drew WaterFX":"World pass did not draw");
 }
 inline bool install(){
   worldReady=MH_CreateHook(reinterpret_cast<void*>(0x733F10),reinterpret_cast<void*>(world),

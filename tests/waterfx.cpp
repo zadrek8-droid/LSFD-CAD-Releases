@@ -67,11 +67,17 @@ int main(int argc,char**argv){
       assert(SUCCEEDED(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0xff000000,z,0)));
       d->SetRenderState(D3DRS_LIGHTING,TRUE);
       d->SetRenderState(D3DRS_ZENABLE,FALSE);
+      d->SetRenderState(D3DRS_COLORWRITEENABLE,0);
       assert(SUCCEEDED(d->BeginScene()));
-      gpu.draw(d,f,hand,s);
+      D3DMATRIX view{},projection{};
+      assert(SUCCEEDED(d->GetTransform(D3DTS_VIEW,&view)));
+      assert(SUCCEEDED(d->GetTransform(D3DTS_PROJECTION,&projection)));
+      gpu.draw(d,f,hand,s,&view,&projection);
+      assert(gpu.draws>0 && SUCCEEDED(gpu.drawError));
       assert(SUCCEEDED(d->EndScene()));
       DWORD v=0;d->GetRenderState(D3DRS_LIGHTING,&v);assert(v);
       d->GetRenderState(D3DRS_ZENABLE,&v);assert(!v);
+      d->GetRenderState(D3DRS_COLORWRITEENABLE,&v);assert(!v);
       IDirect3DSurface9 *src=nullptr,*dst=nullptr;
       assert(SUCCEEDED(d->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&src)));
       D3DSURFACE_DESC desc;src->GetDesc(&desc);
