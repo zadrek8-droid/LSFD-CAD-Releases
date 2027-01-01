@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "00e2f3651c544061a5a7d5bcbddee4bea9eed25a",
+  "sourceCommit": "b036cc1f09c537ae0ea2c3757ee48bc0ad8cdb4d",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -83,6 +83,7 @@
     "client/resources/waterfx-transform.defaults.json",
     "client/version.h",
     "client/version.rc",
+    "client/waterfx/audio.h",
     "client/waterfx/config.h",
     "client/waterfx/dx9.h",
     "client/waterfx/flow.h",
@@ -144,6 +145,7 @@
     "docs/release-v1.7.6.md",
     "docs/release-v1.7.7.md",
     "docs/release-v1.7.8.md",
+    "docs/release-v1.7.9.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",
@@ -200,6 +202,7 @@
     "scripts/vehicle/validate.py",
     "scripts/waterfx.sha256",
     "scripts/waterfx_assets.py",
+    "scripts/waterfx_audio.py",
     "server/.env.example",
     "server/START_LOCAL_SERVER.bat",
     "server/build.js",

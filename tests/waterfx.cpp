@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "../client/waterfx/config.h"
+#include "../client/waterfx/audio.h"
 #include <cassert>
 #include <cstdio>
 using namespace waterfx;
@@ -81,7 +82,8 @@ static void persistence(const std::filesystem::path &file,const std::filesystem:
     for(const auto &control:sliders)saved.*control.value=mix(control.lo,control.hi,.27f+.13f*q);
     const float sensitivity=.17f+.12f*q;
     LockSettings lock{q%2==0,2.f+q*2.f};
-    auto payload=studioJson(saved,sensitivity,lock);
+    SoundSettings audio{q%2!=0,23*q};
+    auto payload=studioJson(saved,sensitivity,lock,audio);
     payload["mount"]=mountJson(defaultMount);
     assert(writeConfig(file,payload)==ERROR_SUCCESS);
     ConfigJson loaded;
@@ -89,8 +91,9 @@ static void persistence(const std::filesystem::path &file,const std::filesystem:
     Settings restored;
     float aim=0;
     LockSettings recoveredLock;
-    decodeStudio(loaded,restored,aim,recoveredLock);
-    assert(studioJson(restored,aim,recoveredLock)==studioJson(saved,sensitivity,lock));
+    SoundSettings recoveredAudio;
+    decodeStudio(loaded,restored,aim,recoveredLock,recoveredAudio);
+    assert(studioJson(restored,aim,recoveredLock,recoveredAudio)==studioJson(saved,sensitivity,lock,audio));
     assert(mountJson(decodeMount(loaded.at("mount")))==mountJson(defaultMount));
     HANDLE locked=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
     assert(locked!=INVALID_HANDLE_VALUE && writeConfig(file,ConfigJson::object())!=ERROR_SUCCESS);
@@ -108,8 +111,39 @@ static void persistence(const std::filesystem::path &file,const std::filesystem:
   puts("All presets and settings round-trip, defaults and failed replacement verified");
 }
 
+static void audioLifecycle(){
+  struct TestBass {
+    unsigned opened=0,played=0,freed=0;
+    float level=0;
+    DWORD create(BOOL,const void*,uint64_t,uint64_t,DWORD flags){
+      assert(flags==0x80000004u);return ++opened;
+    }
+    BOOL release(DWORD){++freed;return TRUE;}
+    BOOL play(DWORD,BOOL){++played;return TRUE;}
+    BOOL volume(DWORD,DWORD attr,float value){if(attr==2)level=value;return TRUE;}
+    int error(){return 0;}
+  } bass;
+  WaterLoop<TestBass> loop(bass);
+  const auto fail=[](int){assert(false);};
+  for(uint64_t now=100;now<=300;now+=10)
+    loop.tick(L"fixture.wav",{true,.7f,float(now)*.001f,now},now,fail);
+  assert(bass.opened==1 && bass.played==1 && bass.level>.69f);
+  loop.tick(L"fixture.wav",{true,.2f,-.4f,310},310,fail);
+  assert(bass.opened==1 && bass.level<.7f);
+  loop.tick(L"fixture.wav",{},320,fail);
+  assert(bass.freed==0);
+  for(uint64_t now=330;now<=450;now+=10)loop.tick(L"fixture.wav",{},now,fail);
+  assert(bass.freed==1);
+  loop.tick(L"fixture.wav",{true,.7f,0,500},500,fail);
+  assert(bass.opened==2);
+  assert(soundPosition(12,6,.7f).gain<soundPosition(2,0,.7f).gain);
+  assert(soundPosition(12,-6,.7f).pan<0);
+  puts("WaterFX audio envelope, spatial gain and single-stream lifecycle OK");
+}
+
 int main(int argc,char**argv){
   physics();
+  audioLifecycle();
   FlowLock lock;
   using Notice=FlowLock::Notice;
   assert(lock.sample(true,true,true,1000,5000)==Notice::None && lock.active());

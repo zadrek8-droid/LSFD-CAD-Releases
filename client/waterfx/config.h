@@ -64,14 +64,17 @@ inline Attachment decodeMount(const ConfigJson &data){
 }
 
 struct LockSettings {bool enabled=true;float seconds=5;};
-inline ConfigJson studioJson(const Settings &settings,float sensitivity,LockSettings lock){
+struct SoundSettings {bool enabled=true;int volume=70;};
+inline ConfigJson studioJson(const Settings &settings,float sensitivity,LockSettings lock,SoundSettings sound){
   ConfigJson data={{"quality",settings.quality},{"budget",settings.budget},{"aimSensitivity",sensitivity}};
+  data["waterSound"]=sound.enabled;
+  data["waterVolume"]=sound.volume;
   data["continuousFlowLock"]=lock.enabled;
   data["flowLockActivationTime"]=lock.seconds;
   for(const auto &control:sliders)data[control.name]=settings.*control.value;
   return data;
 }
-inline void decodeStudio(const ConfigJson &data,Settings &settings,float &sensitivity,LockSettings &lock){
+inline void decodeStudio(const ConfigJson &data,Settings &settings,float &sensitivity,LockSettings &lock,SoundSettings &sound){
   Settings decoded;
   for(const auto &control:sliders)
     decoded.*control.value=bounded(data.value(control.name,decoded.*control.value),control.lo,control.hi);
@@ -79,8 +82,10 @@ inline void decodeStudio(const ConfigJson &data,Settings &settings,float &sensit
   decoded.budget=std::clamp(data.value("budget",limits[decoded.quality]),128,8192);
   const LockSettings decodedLock{data.value("continuousFlowLock",true),
     bounded(data.value("flowLockActivationTime",5.f),2,10)};
+  const SoundSettings decodedSound{data.value("waterSound",true),std::clamp(data.value("waterVolume",70),0,100)};
   sensitivity=bounded(data.value("aimSensitivity",.18f),.03f,.8f);
   lock=decodedLock;
+  sound=decodedSound;
   settings=decoded;
 }
 }

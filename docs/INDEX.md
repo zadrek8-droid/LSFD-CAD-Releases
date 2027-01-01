@@ -1,5 +1,6 @@
 # Documentación técnica
 
+- [V1.7.9 WaterFX Audio](./release-v1.7.9.md)
 - [V1.7.8 Continuous Flow Lock y recuperacion DX9](./release-v1.7.8.md)
 - [V1.7.7 WaterFX Persistence & Lifecycle](./release-v1.7.7.md)
 - [V1.7.6 WaterFX Stream Direction & HUD](./release-v1.7.6.md)

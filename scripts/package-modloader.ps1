@@ -7,6 +7,7 @@ param(
   [string]$Engine11Model = "",
   [string]$ApparatusAssets = "",
   [string]$WaterAssets = "",
+  [string]$ApprovedWaterAudio = "",
   [string]$LocalFirela = "",
   [string]$SevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
 )
@@ -51,6 +52,13 @@ if ([version]$version -ge [version]'1.7.0') {
     $src = Join-Path $WaterAssets $Matches[2]
     if ((Get-FileHash -LiteralPath $src).Hash -ne $digest) { throw "WaterFX mismatch in $src" }
     Copy-Item -LiteralPath $src -Destination $target
+  }
+  if ($ApprovedWaterAudio) {
+    $expectedAudio = '16210a5b7edacee77ae13684e5d5a8ea113e80703bf5464f95815d34d264799f'
+    if ((Get-FileHash -LiteralPath $ApprovedWaterAudio).Hash -ne $expectedAudio) {
+      throw 'Unreviewed WaterFX audio.'
+    }
+    Copy-Item -LiteralPath $ApprovedWaterAudio -Destination (Join-Path $target 'water-flow.wav')
   }
   if ([version]$version -ge [version]'1.7.7') {
     Copy-Item -LiteralPath "$repo/client/resources/waterfx-transform.defaults.json" -Destination $target

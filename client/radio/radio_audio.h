@@ -4,6 +4,7 @@
 #include "radio_chat.h"
 #include "radio_sequence.h"
 #include "recognition.h"
+#include "../waterfx/audio.h"
 #include <filesystem>
 #include <memory>
 #include <random>
@@ -423,6 +424,9 @@ void runAudio() {
     std::lock_guard lock(mutex);
     installed = voices;
   }
+  waterfx::WaterLoop<Bass> water(api);
+  const auto waterPath=base.parent_path()/"WaterFX"/"water-flow.wav";
+  ULONGLONG nextWaterError=0;
   DWORD motors[2]{},clickFx=0,speakerFx=0; float levels[2]{};
   DWORD bed = 0, voice = 0, fx = 0, mdtFx = 0;
   auto close = [&](DWORD &h) {
@@ -463,6 +467,13 @@ void runAudio() {
   auto soundFile = [&](S k) { return base / "Effects" / (k + ".wav"); };
   while (!radioExit) {
     Sleep(12);
+    const auto cue=waterfx::readSound();
+    water.tick(waterPath.c_str(),cue,GetTickCount64(),[&](int error){
+      if(GetTickCount64()<nextWaterError)return;
+      nextWaterError=GetTickCount64()+5000;
+      cadlog::event(cadlog::Level::Warning,"WaterFX","Audio "+waterPath.u8string()+
+        ": BASS "+std::to_string(error));
+    });
     for(int i=0;i<2;++i){
       float target=i?hydraulicGain.load():pumpGain.load();
       levels[i]+=(target-levels[i])*.12f;

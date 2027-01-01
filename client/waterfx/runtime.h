@@ -1,10 +1,12 @@
 #pragma once
 #include "config.h"
+#include "audio.h"
 namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
 inline Settings settings;
 inline LockSettings lockSettings;
+inline SoundSettings soundSettings;
 inline FlowLock flowLock;
 inline std::atomic_bool focusInterrupted{false};
 inline ULONGLONG noticeStart=0;
@@ -150,10 +152,10 @@ inline void readSettings(){
   if(!load("waterfx-transform.json",[](const ConfigJson &data){attachment=decodeMount(data);}))
     loadConfig(std::filesystem::path(root)/"Resources/WaterFX/waterfx-transform.defaults.json",
       [](const ConfigJson &data){attachment=decodeMount(data);});
-  load("waterfx.json",[](const ConfigJson &data){decodeStudio(data,settings,aimSensitivity,lockSettings);});
+  load("waterfx.json",[](const ConfigJson &data){decodeStudio(data,settings,aimSensitivity,lockSettings,soundSettings);});
 }
 inline void saveSettings(){
-  saveLocal("waterfx.json",studioJson(settings,aimSensitivity,lockSettings),"Saved waterfx.json");
+  saveLocal("waterfx.json",studioJson(settings,aimSensitivity,lockSettings,soundSettings),"Saved waterfx.json");
 }
 inline void mountControl(const char *label,float &value,float min,float max){
   I::PushID(label);
@@ -199,9 +201,11 @@ inline void studio(){
        c.hi<.1f?"%.3f":"%.2f",ImGuiSliderFlags_AlwaysClamp);
   I::SliderInt("Max particles",&settings.budget,128,8192,"%d",ImGuiSliderFlags_AlwaysClamp);
   I::SliderFloat("Aim sensitivity",&aimSensitivity,.03f,.8f,"%.3f deg/count");
+  I::Checkbox("Water Sound",&soundSettings.enabled);
+  I::SliderInt("Water Volume",&soundSettings.volume,0,100,"%d%%",ImGuiSliderFlags_AlwaysClamp);
   I::Checkbox("Continuous Flow Lock",&lockSettings.enabled);
   I::SliderFloat("Activation Time",&lockSettings.seconds,2,10,"%.1f s",ImGuiSliderFlags_AlwaysClamp);
-  if(I::Button("Restore defaults")){settings={};aimSensitivity=.18f;lockSettings={};}
+  if(I::Button("Restore defaults")){settings={};aimSensitivity=.18f;lockSettings={};soundSettings={};}
   I::SameLine();if(I::Button("Save JSON"))saveSettings();
   if(!message.empty())I::TextWrapped("%s",message.c_str());
   if(!I::CollapsingHeader("WaterFX Diagnostics")){I::PopID();return;}
@@ -256,6 +260,7 @@ inline bool controls(){
   return focus.sample()&&!focus.busy&&focus.mode==0;
 }
 inline void cancelInput(){
+  publishSound({});
   flowLock.cancel(GetAsyncKeyState(VK_LBUTTON)<0);
   firing=aiming=false;
   targetYaw=aimYaw;targetPitch=aimPitch;
@@ -314,6 +319,7 @@ inline bool deviceReady(){
 inline bool mouse(UINT msg,WPARAM w){
   if(msg==WM_KILLFOCUS || (msg==WM_ACTIVATEAPP && !w) || msg==WM_CANCELMODE || msg==WM_DESTROY){
     focusInterrupted=true;
+    publishSound({});
     return false;
   }
   if(!equipped || (msg!=WM_MOUSEWHEEL && msg!=WM_MBUTTONDOWN && msg!=WM_MBUTTONUP) ||
@@ -633,6 +639,13 @@ inline void __cdecl world(){
   }
   pose.axis=aimDirection(pose.axis);
   flow.tick(settings,pose,firing,dt,lod,collide);
+  if(flow.active && lod>0 && soundSettings.enabled){
+    const Point right{v._11,v._21,v._31},up{v._12,v._22,v._32},forward{v._13,v._23,v._33};
+    const Point listener=right*(-v._41)-up*v._42-forward*v._43;
+    const Point offset=pose.origin-listener;
+    const auto mix=soundPosition(len(offset),dot(offset,right),soundSettings.volume/100.f);
+    publishSound({true,mix.gain,mix.pan,GetTickCount64()});
+  }else publishSound({});
   if(flow.pool.empty() && flow.rings.empty() && !(gpu.debug&&gpu.markers)){
     gpu.draws=gpu.submissions=0;
     status("Idle");
