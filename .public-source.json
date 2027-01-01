@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "2ad0480c7cdd33fb1dd77374d18e1d6f1cd2338a",
+  "sourceCommit": "99d927dbac13ee11e4b8f33e19a031e744a8c3eb",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -80,8 +80,10 @@
     "client/resources/MDT/ShareTechMono-OFL.txt",
     "client/resources/MDT/ShareTechMono-Regular.ttf",
     "client/resources/MDT/vehicles.json",
+    "client/resources/waterfx-transform.defaults.json",
     "client/version.h",
     "client/version.rc",
+    "client/waterfx/config.h",
     "client/waterfx/dx9.h",
     "client/waterfx/flow.h",
     "client/waterfx/model.h",
@@ -140,6 +142,7 @@
     "docs/release-v1.7.4.md",
     "docs/release-v1.7.5.md",
     "docs/release-v1.7.6.md",
+    "docs/release-v1.7.7.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",

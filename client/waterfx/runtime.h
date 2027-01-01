@@ -1,5 +1,5 @@
 #pragma once
-#include "model.h"
+#include "config.h"
 namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
@@ -53,7 +53,7 @@ inline void status(const char *value){
   }
 }
 template<class T> T &field(BYTE *base,int n){return *reinterpret_cast<T*>(base+n);}
-inline Attachment attachment;
+inline Attachment attachment=defaultMount;
 inline NozzleAsset customNozzle,vanillaNozzle;
 inline bool attachmentDiagnostics=false,showOutlet=false,boneValid=false;
 inline int attachmentTest=3;
@@ -62,36 +62,36 @@ inline ImVec2 axisScreen[4]{},outletScreen[2]{};
 inline bool axesOnscreen=false,outletOnscreen=false;
 inline ULONGLONG lastModelPass=0;
 inline bool pedRenderHook=false;
-inline void readAttachment(){
-  std::ifstream file(root+"waterfx-transform.json");
-  if(!file)return;
-  try {
-    auto data=J::parse(file);
-    auto offset=data.at("position").get<std::array<float,3>>();
-    auto angles=data.at("rotation").get<std::array<float,3>>();
-    for(float &v:offset)v=std::clamp(v,-2.f,2.f);
-    for(float &v:angles)v=std::clamp(v,-180.f,180.f);
-    std::array<float,3> scale;
-    const auto &value=data.at("scale");
-    if(value.is_number())scale.fill(value.get<float>());
-    else scale=value.get<std::array<float,3>>();
-    for(float &v:scale)v=std::clamp(v,.05f,4.f);
-    const float uniform=(scale[0]+scale[1]+scale[2])/3.f;
-    attachment={{offset[0],offset[1],offset[2]},{angles[0],angles[1],angles[2]},
-                {uniform,uniform,uniform}};
-  }catch(const J::exception &){
-    cadlog::event(cadlog::Level::Warning,"WaterFX","Invalid waterfx-transform.json");
+inline const auto &configPath(){
+  static const auto path=configDirectory();
+  return path;
+}
+template<class Decode>
+bool loadConfig(const std::filesystem::path &path,Decode decode){
+  if(path.empty())return false;
+  std::error_code error;
+  if(!std::filesystem::exists(path,error) && !error)return false;
+  try{
+    std::ifstream file(path);
+    if(!file)throw std::system_error(errno,std::generic_category(),"open");
+    decode(ConfigJson::parse(file));
+    return true;
+  }catch(const std::exception &e){
+    cadlog::event(cadlog::Level::Warning,"WaterFX","Read "+path.u8string()+": "+e.what());
+    return false;
   }
 }
+inline void saveLocal(const char *name,const ConfigJson &data,const char *success){
+  const auto &dir=configPath();
+  const auto path=dir.empty()?dir:dir/name;
+  DWORD error=writeConfig(path,data);
+  message=error?"WaterFX settings could not be saved. See LSFD_CAD.log.":success;
+  if(error)cadlog::event(cadlog::Level::Warning,"WaterFX",
+    "Write "+(path.empty()?std::string("%LOCALAPPDATA%/LSFD CAD/WaterFX/")+name:path.u8string())+
+    ": Win32 "+std::to_string(error)+cadlog::errorText(error));
+}
 inline void saveAttachment(){
-  const std::string path=root+"waterfx-transform.json",temp=path+".new";
-  const auto &a=attachment;
-  std::ofstream file(temp);
-  file<<J{{"position",{a.offset.x,a.offset.y,a.offset.z}},
-          {"rotation",{a.angles.x,a.angles.y,a.angles.z}},{"scale",a.scale.x}}.dump(2);
-  file.close();
-  message=file && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
-    ?"Transform saved":"Transform could not be saved";
+  saveLocal("waterfx-transform.json",mountJson(attachment),"Transform saved");
 }
 inline void attachmentPanel(){
   I::Checkbox("Enable attachment tests",&attachmentDiagnostics);
@@ -132,27 +132,22 @@ inline void attachmentMarkers(){
 inline void readSettings(){
   if(loaded)return;
   loaded=true;
-  readAttachment();
-  std::ifstream file(root+"waterfx.json");
-  if(!file)return;
-  try{
-    J data=J::parse(file);
-    Settings tmp;
-    for(auto &c:sliders)tmp.*c.value=std::clamp(data.value(c.name,tmp.*c.value),c.lo,c.hi);
-    tmp.quality=std::clamp(data.value("quality",2),0,3);
-    tmp.budget=std::clamp(data.value("budget",limits[tmp.quality]),128,8192);
-    aimSensitivity=std::clamp(data.value("aimSensitivity",.18f),.03f,.8f);
-    settings=tmp;
-  }catch(const J::exception &){message="Invalid waterfx.json. Defaults loaded.";}
+  const auto load=[&](const char *name,auto decode){
+    const auto &dir=configPath();
+    if(!dir.empty()){
+      auto path=dir/name;
+      std::error_code error;
+      if(std::filesystem::exists(path,error)||error)return loadConfig(path,decode);
+    }
+    return loadConfig(std::filesystem::path(root)/name,decode);
+  };
+  if(!load("waterfx-transform.json",[](const ConfigJson &data){attachment=decodeMount(data);}))
+    loadConfig(std::filesystem::path(root)/"Resources/WaterFX/waterfx-transform.defaults.json",
+      [](const ConfigJson &data){attachment=decodeMount(data);});
+  load("waterfx.json",[](const ConfigJson &data){decodeStudio(data,settings,aimSensitivity);});
 }
 inline void saveSettings(){
-  J data={{"quality",settings.quality},{"budget",settings.budget},{"aimSensitivity",aimSensitivity}};
-  for(auto &c:sliders)data[c.name]=settings.*c.value;
-  std::string path=root+"waterfx.json",tmp=path+".new";
-  std::ofstream file(tmp);
-  file<<data.dump(2);file.close();
-  message=file && MoveFileExA(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
-          ?"Saved waterfx.json":"Could not save waterfx.json";
+  saveLocal("waterfx.json",studioJson(settings,aimSensitivity),"Saved waterfx.json");
 }
 inline void mountControl(const char *label,float &value,float min,float max){
   I::PushID(label);
@@ -186,7 +181,7 @@ inline void studio(){
     attachment.scale={uniform,uniform,uniform};
     if(I::Button("Save Transform"))saveAttachment();
     I::SameLine();
-    if(I::Button("Reset to Default"))attachment={};
+    if(I::Button("Reset to Default"))attachment=defaultMount;
   }
   for(int i=0;i<4;i++){
     if(i%2)I::SameLine();
@@ -302,7 +297,7 @@ inline bool registered(SampFocus &f){
   auto handler=get(input,"waterfx");
   if(handler)return handler==command;
   int count=0;
-  if(!SampFocus::read(input+0x14dc,count)||count<1||count>=144)return false;
+  if(!SampFocus::read(input+0x14dc,count)||count<0||count>=144)return false;
   reinterpret_cast<void(__thiscall*)(void*,const char*,Callback)>(f.base+0x691B0)(input,"waterfx",command);
   return get(input,"waterfx")==command;
 }
@@ -397,37 +392,43 @@ inline void update(){
   BYTE *session=nullptr;
   bool live=f.identify() && SampFocus::read(f.base+0x2aca24,session) && session &&
     reinterpret_cast<int(__thiscall*)(void*)>(f.base+0x2E60)(session)==5;
-  bool request=toggle.exchange(false);
+
   static ULONGLONG nextRegistration=0;
-  static BYTE *bound=nullptr;
-  if(live && (session!=bound || GetTickCount64()>=nextRegistration)){
-    bound=registered(f)?session:nullptr;
+  if(live && GetTickCount64()>=nextRegistration){
+    registered(f);
     nextRegistration=GetTickCount64()+1000;
   }
-  if(!live || !bound){
-    bound=nullptr;
+  if(!live){
+    nextRegistration=0;toggle=false;
     if(equipped)stop();
     return;
   }
-  if(!equipped&&!request)return;
+  if(!equipped&&!toggle.load())return;
   BYTE *ped=findPed();
   BYTE *clump=ped?field<BYTE*>(ped,0x18):nullptr;
-  if(!clump || !(field<float>(ped,0x540)>0) || (ped[0x46D]&1) ||
-     reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false) ||
-     (equipped&&(request||session!=sessionOwner||ped!=pedOwner||clump!=clumpOwner))){
-    if(equipped)stop();
-    return;
+  const bool valid=clump && field<float>(ped,0x540)>0 && !(ped[0x46D]&1) &&
+    !reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false);
+  if(equipped && (!valid || session!=sessionOwner || ped!=pedOwner || clump!=clumpOwner))stop();
+  const auto action=equipAction(valid,equipped,valid && toggle.exchange(false));
+  if(action==EquipAction::Wait)return;
+  if(action==EquipAction::Unequip){stop();return;}
+  if(action==EquipAction::Equip){
+    pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;
+    animationStarts=movementTransitions=0;
+    cadlog::event(cadlog::Level::Info,"WaterFX","Nozzle equipped");
   }
-  if(!equipped){pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;
-    animationStarts=movementTransitions=0;}
-  if(gpu.level!=settings.quality){
+  if(!equipped)return;
+  static ULONGLONG nextGpuRetry=0;
+  if(gpu.level!=settings.quality && GetTickCount64()>=nextGpuRetry &&
+      device->TestCooperativeLevel()==D3D_OK){
     bool ok=false;
     try{ok=gpu.load(device,root+"Resources/WaterFX/",settings.quality,false);}catch(const std::bad_alloc&){}
     if(!ok){
+      nextGpuRetry=GetTickCount64()+2000;
       message=std::string("WaterFX load failed: ")+gpu.loading;
       cadlog::event(cadlog::Level::Warning,"WaterFX",message);
-      stop();flash(message);return;
-    }
+      gpu.reset();
+    }else nextGpuRetry=0;
   }
   maintainAnim(GetTickCount64());
   bool allowed=controls();

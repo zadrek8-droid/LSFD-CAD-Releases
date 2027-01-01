@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.7
+
+- WaterFX guarda el perfil local con reemplazo at?mico, incorpora el nuevo montaje predeterminado y recupera la carga gr?fica tras fallos temporales. [Notas](docs/release-v1.7.7.md).
+
 ## LSFD CAD V1.7.6
 
 - Alt izquierdo y raton orientan el chorro. El HUD aparece durante los ajustes de patron. [Notas](docs/release-v1.7.6.md).

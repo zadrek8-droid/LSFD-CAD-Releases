@@ -52,6 +52,9 @@ if ([version]$version -ge [version]'1.7.0') {
     if ((Get-FileHash -LiteralPath $src).Hash -ne $digest) { throw "WaterFX mismatch in $src" }
     Copy-Item -LiteralPath $src -Destination $target
   }
+  if ([version]$version -ge [version]'1.7.7') {
+    Copy-Item -LiteralPath "$repo/client/resources/waterfx-transform.defaults.json" -Destination $target
+  }
   if ([version]$version -ge [version]'1.7.2') {
     $originals = @{
       'lsfd_hose_ribbed.dff' = '2cd3ad3b3cc51b254810801c86c287a229b1a20430e525a8c5e92a0b6d155f21'

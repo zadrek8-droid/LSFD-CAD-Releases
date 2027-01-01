@@ -6,6 +6,12 @@
 #include <vector>
 
 namespace waterfx {
+enum class EquipAction {Wait,Equip,Unequip,None};
+inline EquipAction equipAction(bool valid,bool equipped,bool requested){
+  if(!valid)return equipped?EquipAction::Unequip:EquipAction::Wait;
+  if(!requested)return EquipAction::None;
+  return equipped?EquipAction::Unequip:EquipAction::Equip;
+}
 constexpr float tau=6.28318530718f;
 struct Point {
   float x=0,y=0,z=0;

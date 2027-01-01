@@ -1,7 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include "../client/waterfx/model.h"
+#include "../client/waterfx/config.h"
 #include <cassert>
 #include <cstdio>
 using namespace waterfx;
@@ -70,9 +70,53 @@ static void physics(){
   puts("Profiles, rotation, budgets, breakup, rebounds, opening, cutoff and high-speed core OK");
 }
 
+static void persistence(const std::filesystem::path &file,const std::filesystem::path &defaults){
+  assert(!std::filesystem::exists(file));
+  std::ifstream supplied(defaults);
+  assert(mountJson(decodeMount(ConfigJson::parse(supplied)))==mountJson(defaultMount));
+  for(int q=0;q<4;++q){
+    Settings saved;
+    saved.quality=q;
+    saved.budget=limits[q];
+    for(const auto &control:sliders)saved.*control.value=mix(control.lo,control.hi,.27f+.13f*q);
+    const float sensitivity=.17f+.12f*q;
+    auto payload=studioJson(saved,sensitivity);
+    payload["mount"]=mountJson(defaultMount);
+    assert(writeConfig(file,payload)==ERROR_SUCCESS);
+    ConfigJson loaded;
+    {std::ifstream stream(file);loaded=ConfigJson::parse(stream);}
+    Settings restored;
+    float aim=0;
+    decodeStudio(loaded,restored,aim);
+    assert(studioJson(restored,aim)==studioJson(saved,sensitivity));
+    assert(mountJson(decodeMount(loaded.at("mount")))==mountJson(defaultMount));
+    HANDLE locked=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    assert(locked!=INVALID_HANDLE_VALUE && writeConfig(file,ConfigJson::object())!=ERROR_SUCCESS);
+    CloseHandle(locked);
+    std::ifstream stream(file);
+    assert(ConfigJson::parse(stream)==payload);
+  }
+  assert(writeConfig(file/"invalid.json",ConfigJson::object())!=ERROR_SUCCESS);
+  {std::ofstream corrupt(file);corrupt<<"{";}
+  std::ifstream corrupt(file);
+  assert(ConfigJson::parse(corrupt,nullptr,false).is_discarded());
+  auto legacy=mountJson(defaultMount);
+  legacy["scale"]={1,2,3};
+  assert(decodeMount(legacy).scale.x==2);
+  puts("All presets and settings round-trip, defaults and failed replacement verified");
+}
+
 int main(int argc,char**argv){
   physics();
-  assert(argc==2);
+  for(int cycle=0;cycle<12;++cycle){
+    assert(equipAction(false,false,true)==EquipAction::Wait);
+    assert(equipAction(true,false,true)==EquipAction::Equip);
+    assert(equipAction(true,true,false)==EquipAction::None);
+    assert(equipAction(true,true,true)==EquipAction::Unequip);
+    assert(equipAction(false,true,false)==EquipAction::Unequip);
+  }
+  assert(argc==4);
+  persistence(argv[2],argv[3]);
   auto window=CreateWindowA("STATIC","WaterFX DX9 test",WS_POPUP,0,0,384,256,nullptr,nullptr,GetModuleHandle(nullptr),nullptr);
   auto dx=Direct3DCreate9(D3D_SDK_VERSION);
   assert(dx && window);
@@ -146,6 +190,13 @@ int main(int argc,char**argv){
     assert(SUCCEEDED(d->EndScene()));
   }
   gpu.reset();
+  for(int cycle=0;cycle<12;++cycle){
+    assert(gpu.load(d,std::string(argv[1])+"/",0,false));
+    f.clear();f.clear();
+    gpu.reset();gpu.reset();
+    assert(!f.active && f.pool.empty() && f.rings.empty() && gpu.level<0 && !gpu.vb && !gpu.state);
+    for(auto *atlas:gpu.atlas)assert(!atlas);
+  }
   d->Release();dx->Release();DestroyWindow(window);
   puts("DX9 assets, depth, state restore and four resets OK");
 }
