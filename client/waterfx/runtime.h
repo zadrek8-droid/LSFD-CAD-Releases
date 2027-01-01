@@ -10,6 +10,16 @@ inline std::atomic_int wheel{0};
 inline std::atomic_bool narrow{false};
 inline BYTE *pedOwner=nullptr,*clumpOwner=nullptr,*assoc=nullptr,*sessionOwner=nullptr;
 inline ULONGLONG nextAnim=0,lastDraw=0;
+inline void *hoseHierarchy=nullptr;
+inline unsigned hoseAssociations=0,animationStarts=0,movementTransitions=0;
+inline float poseTime=0,poseSpeed=0,poseBlend=0;
+inline bool moving=false;
+inline ULONGLONG movementSince=0;
+inline const char *animationState(){
+  return !equipped?"UNEQUIPPED":moving?"EQUIPPED_MOVING":"EQUIPPED_IDLE";
+}
+inline Frame renderedHand{};
+inline bool renderedHandValid=false;
 inline std::string message;
 inline const char *passStatus="Waiting for world pass";
 inline const char *loggedStatus=nullptr;
@@ -77,6 +87,12 @@ inline void attachmentPanel(){
   I::Text("Emitter position: %.3f, %.3f, %.3f",outletPosition.x,outletPosition.y,outletPosition.z);
   I::Text("Render callback: %s | Submissions: %u",
     !pedRenderHook?"unavailable":lastModelPass&&GetTickCount64()-lastModelPass<1000?"active":"waiting",asset.submissions);
+  I::Text("Animation state: %s",animationState());
+  I::Text("Active animation: %s",assoc?"CHAINSAW:csaw_part (pose)":hoseAssociations?"External csaw_part":"None");
+  I::Text("Association count: %u",hoseAssociations);
+  I::Text("Current time: %.4f s | Playback speed: %.2f | Blend: %.2f",poseTime,poseSpeed,poseBlend);
+  I::Text("Animation restart count: %u | Idle/moving transitions: %u",
+          animationStarts?animationStarts-1:0,movementTransitions);
   I::TextWrapped("Last error: %s",asset.error.empty()?"None reported":asset.error.c_str());
 }
 inline void attachmentMarkers(){
@@ -212,43 +228,87 @@ inline bool registered(SampFocus &f){
   return get(input,"waterfx")==command;
 }
 inline BYTE *findPed(){return reinterpret_cast<BYTE*(__cdecl*)(int)>(0x56E210)(0);}
-inline BYTE *playing(BYTE *clump){
-  return reinterpret_cast<BYTE*(__cdecl*)(void*,const char*)>(0x4D6870)(clump,"csaw_part");
+inline bool scanHosePose(){
+  hoseAssociations=0;
+  bool owns=false;
+  if(!clumpOwner||!hoseHierarchy)return false;
+  auto *item=rw<BYTE*>(0x4D15E0,clumpOwner);
+  for(unsigned i=0;item&&i<128;i++,item=rw<BYTE*>(0x4D6AB0,item)){
+    if(field<void*>(item,0x14)!=hoseHierarchy)continue;
+    ++hoseAssociations;
+    owns|=item==assoc;
+  }
+  return owns;
 }
 inline void stop(){
-  // Dereference only an association still owned by the current clump.
-  if(assoc && pedOwner && findPed()==pedOwner && field<BYTE*>(pedOwner,0x18)==clumpOwner &&
-      playing(clumpOwner)==assoc){
-    field<unsigned short>(assoc,0x2E)|=4;
+  if(assoc&&pedOwner&&findPed()==pedOwner&&field<BYTE*>(pedOwner,0x18)==clumpOwner&&scanHosePose()){
+    field<unsigned short>(assoc,0x2E)|=4; // Delete after our blend reaches zero.
     field<float>(assoc,0x1C)=-6.f;
   }
+  if(equipped)cadlog::event(cadlog::Level::Info,"WaterFX","Animation state UNEQUIPPED");
+  hoseHierarchy=nullptr;
+  hoseAssociations=0;
+  poseTime=poseSpeed=poseBlend=0;
+  moving=false;
+  movementSince=0;
+  renderedHandValid=false;
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
   equipped=firing=false;wheel=0;narrow=false;nextAnim=lastDraw=0;
   flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
   boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
 }
 inline void maintainAnim(ULONGLONG now){
-  if(now<nextAnim)return;
-  nextAnim=now+250;
-  auto *existing=playing(clumpOwner);
-  if(existing==assoc && assoc)return;
-  assoc=nullptr;
-  if(existing)return; // another local task owns the same clip
-  auto *block=reinterpret_cast<BYTE*(__cdecl*)(const char*)>(0x4D3940)("CHAINSAW");
-  if(!block)return;
-  if(!block[0x10]){
-    int idx=reinterpret_cast<int(__cdecl*)(const char*)>(0x4D3990)("CHAINSAW");
-    if(idx>=0 && idx<180)reinterpret_cast<void(__cdecl*)(int,int)>(0x4087E0)(25575+idx,0);
+  const auto velocity=field<Point>(pedOwner,0x44);
+  const float planar=std::hypot(velocity.x,velocity.y);
+  const bool change=moving?planar<.018f:planar>.038f;
+  if(!change)movementSince=0;
+  else if(!movementSince)movementSince=now;
+  else if(now-movementSince>=(moving?200u:90u)){
+    moving=!moving;
+    movementSince=0;
+    ++movementTransitions;
+    if(attachmentDiagnostics)
+      cadlog::event(cadlog::Level::Info,"WaterFX",animationState());
+  }
+  if(scanHosePose()){
+    poseTime=field<float>(assoc,0x20);
+    poseSpeed=field<float>(assoc,0x24);
+    poseBlend=field<float>(assoc,0x18);
     return;
   }
-  auto *hier=reinterpret_cast<void*(__cdecl*)(const char*,const void*)>(0x4D42F0)("csaw_part",block);
-  if(!hier)return;
-  // Add only our partial clip; the association takes a streaming reference.
-  assoc=reinterpret_cast<BYTE*(__cdecl*)(void*,void*,int)>(0x4D4330)(clumpOwner,hier,0x13);
   if(assoc){
-    field<float>(assoc,0x18)=0;
-    field<float>(assoc,0x1C)=6.5f;
+    assoc=nullptr;
+    poseTime=poseSpeed=poseBlend=0;
+    nextAnim=now+750;
+    if(attachmentDiagnostics)
+      cadlog::event(cadlog::Level::Warning,"WaterFX","Game removed owned hose association");
   }
+  if(now<nextAnim||hoseAssociations)return;
+  nextAnim=now+750;
+  auto *block=rw<BYTE*>(0x4D3940,"CHAINSAW");
+  if(!block)return;
+  if(!block[0x10]){
+    const int idx=rw<int>(0x4D3990,"CHAINSAW");
+    if(idx>=0&&idx<180)rw<void>(0x4087E0,25575+idx,0);
+    return;
+  }
+  hoseHierarchy=rw<void*>(0x4D42F0,"csaw_part",block);
+  if(!hoseHierarchy||scanHosePose()||hoseAssociations)return;
+
+  // Read the stock pose at t=0. Only the tracks present in this partial
+  // association are blended, so the base locomotion still drives the legs.
+  assoc=rw<BYTE*>(0x4D4330,clumpOwner,hoseHierarchy,0x11);
+  if(!assoc)return;
+  using SetTime=void(__thiscall*)(BYTE*,float);
+  reinterpret_cast<SetTime>(0x4CEA80)(assoc,0.f);
+  field<float>(assoc,0x24)=0.f;
+  field<float>(assoc,0x28)=0.f;
+  field<float>(assoc,0x18)=0.f;
+  field<float>(assoc,0x1C)=6.5f;
+  ++animationStarts;
+  hoseAssociations=1;
+  if(animationStarts==1||attachmentDiagnostics)
+    cadlog::event(cadlog::Level::Info,"WaterFX","Persistent csaw_part pose attached");
 }
 inline void update(){
   if(testing||!worldReady||!gameInputHookReady)return;
@@ -278,7 +338,8 @@ inline void update(){
     if(equipped)stop();
     return;
   }
-  if(!equipped){pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;}
+  if(!equipped){pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;
+    animationStarts=movementTransitions=0;}
   if(gpu.level!=settings.quality){
     bool ok=false;
     try{ok=gpu.load(device,root+"Resources/WaterFX/",settings.quality,false);}catch(const std::bad_alloc&){}
@@ -334,6 +395,8 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   const int test=attachmentDiagnostics?attachmentTest:3;
   Frame bone{};
   boneValid=readHand(bone);
+  renderedHandValid=boneValid;
+  if(boneValid)renderedHand=bone;
   if(test!=1&&!boneValid)return;
   Frame model=attachment.apply(bone);
   if(test==1){
@@ -375,7 +438,9 @@ inline void __cdecl world(){
      !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
      field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;
   Frame bone{};
-  if(!readHand(bone)){status("Right hand matrix unavailable");return;}
+  if(renderedHandValid && lastModelPass>=lastDraw && GetTickCount64()-lastModelPass<100)
+    bone=renderedHand;
+  else if(!readHand(bone)){status("Right hand matrix unavailable");return;}
   Frame hand=attachment.apply(bone);
   Pose pose{hand.apply(gpu.local.origin),unit(hand.rotate(gpu.local.axis))};
   auto now=GetTickCount64();

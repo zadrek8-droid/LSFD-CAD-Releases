@@ -1,3 +1,7 @@
+## LSFD CAD V1.7.3
+
+- Conserva la pose parcial de la manguera a tiempo fijo y a?ade diagn?stico de asociaciones y movimiento. [Notas de versi?n](docs/release-v1.7.3.md).
+
 ## LSFD CAD V1.7.2
 
 - Carga nativa del pit?n y acoplamiento tras el dibujo del personaje. A?ade cuatro pruebas y ajuste local de la transformaci?n. [Notas de versi?n](docs/release-v1.7.2.md).
