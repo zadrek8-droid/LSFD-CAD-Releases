@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "b036cc1f09c537ae0ea2c3757ee48bc0ad8cdb4d",
+  "sourceCommit": "fde94cf87339aee96331a6261cfc37774cdb3319",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -87,8 +87,10 @@
     "client/waterfx/config.h",
     "client/waterfx/dx9.h",
     "client/waterfx/flow.h",
+    "client/waterfx/hose_identity.h",
     "client/waterfx/model.h",
     "client/waterfx/runtime.h",
+    "client/waterfx/server_hose.h",
     "deploy/iri/Dockerfile",
     "deploy/iri/compose.yml",
     "deploy/iri/download-model.sh",
@@ -146,6 +148,7 @@
     "docs/release-v1.7.7.md",
     "docs/release-v1.7.8.md",
     "docs/release-v1.7.9.md",
+    "docs/release-v1.8.0.md",
     "scripts/generate-iri-catalog.py",
     "scripts/generate-mdt-tones.py",
     "scripts/generate-radio06.py",

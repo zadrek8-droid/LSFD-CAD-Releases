@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "../client/waterfx/config.h"
 #include "../client/waterfx/audio.h"
+#include "../client/waterfx/hose_identity.h"
 #include <cassert>
 #include <cstdio>
 using namespace waterfx;
@@ -141,7 +142,29 @@ static void audioLifecycle(){
   puts("WaterFX audio envelope, spatial gain and single-stream lifecycle OK");
 }
 
+static void serverHoseIdentity(){
+  using namespace serverHose;
+  BYTE entities[4]{};
+  Mount accessory{2,12345,6,{.1f},entities,entities+1,true};
+  Mount dynamic{20,8670,0,{.2f},entities+2,entities+3,true};
+  assert(isCommand("/MANGUERA")&&isCommand("/manguera arg"));
+  assert(!isCommand("/mangueras")&&!isCommand("manguera"));
+  assert(identify({accessory},{accessory},{accessory},{}).same(accessory));
+  assert(!identify({accessory},{},{accessory},{}).entity);
+  assert(!identify({accessory},{accessory},{},{}).entity);
+  assert(!identify({accessory,dynamic},{accessory,dynamic},{accessory,dynamic},{}).entity);
+  assert(identify({accessory,dynamic},{accessory,dynamic},{accessory,dynamic},dynamic.profile()).same(dynamic));
+  auto duplicate=dynamic;
+  duplicate.slot=21;
+  assert(!identify({dynamic,duplicate},{dynamic,duplicate},{dynamic,duplicate},dynamic.profile()).entity);
+  auto changed=accessory;
+  changed.transform[0]+=.1f;
+  assert(!has({accessory},changed));
+  puts("Server hose command, attachment changes, ambiguity and learned match OK");
+}
+
 int main(int argc,char**argv){
+  serverHoseIdentity();
   physics();
   audioLifecycle();
   FlowLock lock;

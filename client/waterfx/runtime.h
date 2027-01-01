@@ -1,6 +1,7 @@
 #pragma once
 #include "config.h"
 #include "audio.h"
+#include "server_hose.h"
 namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
@@ -33,6 +34,7 @@ inline Point aimDirection(Point forward){
 }
 inline bool equipped=false,firing=false,worldReady=false,loaded=false;
 inline std::atomic_bool toggle{false};
+inline bool automaticEquip=false;
 inline std::atomic_int wheel{0};
 inline std::atomic_bool narrow{false};
 inline BYTE *pedOwner=nullptr,*clumpOwner=nullptr,*assoc=nullptr,*sessionOwner=nullptr;
@@ -152,10 +154,19 @@ inline void readSettings(){
   if(!load("waterfx-transform.json",[](const ConfigJson &data){attachment=decodeMount(data);}))
     loadConfig(std::filesystem::path(root)/"Resources/WaterFX/waterfx-transform.defaults.json",
       [](const ConfigJson &data){attachment=decodeMount(data);});
-  load("waterfx.json",[](const ConfigJson &data){decodeStudio(data,settings,aimSensitivity,lockSettings,soundSettings);});
+  load("waterfx.json",[](const ConfigJson &data){
+    decodeStudio(data,settings,aimSensitivity,lockSettings,soundSettings);
+    serverHose::enabled=data.value("automaticServerHoseReplacement",true);
+  });
+  if(!configPath().empty())
+    loadConfig(configPath()/"server-hoses.json",[](const ConfigJson &data){
+      if(data.is_object())serverHose::learned=data;
+    });
 }
 inline void saveSettings(){
-  saveLocal("waterfx.json",studioJson(settings,aimSensitivity,lockSettings,soundSettings),"Saved waterfx.json");
+  auto data=studioJson(settings,aimSensitivity,lockSettings,soundSettings);
+  data["automaticServerHoseReplacement"]=serverHose::enabled;
+  saveLocal("waterfx.json",data,"Saved waterfx.json");
 }
 inline void mountControl(const char *label,float &value,float min,float max){
   I::PushID(label);
@@ -175,6 +186,9 @@ inline void studio(){
   readSettings();
   I::PushID("WaterFX");
   I::TextColored(mint,"Local nozzle   /   %s",equipped?"EQUIPPED":"OFF");
+  if(I::Checkbox("Automatic Server Hose Replacement",&serverHose::enabled))saveSettings();
+  I::SameLine();
+  I::TextUnformatted(serverHose::enabled?"Enabled":"Disabled");
   I::TextWrapped("/waterfx   |   LMB: spray   |   Left Alt + mouse: aim   |   Alt + wheel: spread   |   Alt + MMB: straight");
   if(I::CollapsingHeader("Attachment Settings")){
     I::TextWrapped("Equip /waterfx and move the CAD window aside to preview the right-hand mount.");
@@ -254,7 +268,7 @@ inline void hud(){
   canvas->AddText({x,y},firing?color(IM_COL32(140,226,206,255)):color(IM_COL32(237,244,251,255)),line);
 }
 inline bool controls(){
-  if(!equipped||safe||opened||!foreground()||lostFocus||radioOwns||radioHeld()||mdtOwns||apparatusOwns||
+  if(!equipped||(automaticEquip&&(!serverHose::enabled||!customNozzle.clump||!serverHose::current(serverHose::selected)))||safe||opened||!foreground()||lostFocus||radioOwns||radioHeld()||mdtOwns||apparatusOwns||
       *reinterpret_cast<BYTE*>(0xBA67A4+0x5C))return false;
   SampFocus focus;
   return focus.sample()&&!focus.busy&&focus.mode==0;
@@ -271,7 +285,7 @@ inline void updateFlowInput(bool allowed){
   if(focusInterrupted.exchange(false))cancelInput();
   const auto now=GetTickCount64();
   const auto transition=flowLock.sample(GetAsyncKeyState(VK_LBUTTON)<0,allowed,
-    lockSettings.enabled,now,uint64_t(lockSettings.seconds*1000));
+    lockSettings.enabled,now,automaticEquip?5000u:uint64_t(lockSettings.seconds*1000));
   if(transition!=FlowLock::Notice::None){notice=transition;noticeStart=now;}
   firing=allowed && flowLock.active();
 }
@@ -408,7 +422,7 @@ inline void stop(){
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
   aimYaw=aimPitch=targetYaw=targetPitch=0;aiming=false;hudStart=hudLast=0;
   cancelInput();
-  equipped=false;nextAnim=lastDraw=0;
+  equipped=automaticEquip=false;nextAnim=lastDraw=0;
   flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
   boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
 }
@@ -480,24 +494,29 @@ inline void update(){
   }
   if(!live){
     nextRegistration=0;toggle=false;
+    serverHose::reset();
     if(equipped)stop();
     return;
   }
-  if(!equipped&&!toggle.load())return;
   BYTE *ped=findPed();
   BYTE *clump=ped?field<BYTE*>(ped,0x18):nullptr;
   const bool valid=clump && field<float>(ped,0x540)>0 && !(ped[0x46D]&1) &&
     !reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false);
-  if(equipped && (!valid || session!=sessionOwner || ped!=pedOwner || clump!=clumpOwner))stop();
-  const auto action=equipAction(valid,equipped,valid && toggle.exchange(false));
-  if(action==EquipAction::Wait)return;
-  if(action==EquipAction::Unequip){stop();return;}
-  if(action==EquipAction::Equip){
+  serverHose::tick(f,valid?session:nullptr,ped,clump,
+    configPath().empty()?configPath():configPath()/"server-hoses.json");
+  const bool autoAvailable=serverHose::selected.entity&&pedRenderHook;
+  if(equipped && (!valid || session!=sessionOwner || ped!=pedOwner ||
+     clump!=clumpOwner || (automaticEquip&&!autoAvailable)))stop();
+  const bool manual=toggle.exchange(false);
+  if(manual&&equipped&&!automaticEquip){stop();return;}
+  if(manual&&automaticEquip)stop();
+  if(!valid||(!equipped&&!manual&&!autoAvailable))return;
+  if(!equipped){
     pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;
+    automaticEquip=!manual;
     animationStarts=movementTransitions=0;
-    cadlog::event(cadlog::Level::Info,"WaterFX","Nozzle equipped");
+    cadlog::event(cadlog::Level::Info,"WaterFX",automaticEquip?"Server replacement armed":"Test nozzle equipped");
   }
-  if(!equipped)return;
   static ULONGLONG nextGpuRetry=0;
   const bool ready=deviceReady();
   if(gpu.level!=settings.quality && GetTickCount64()>=nextGpuRetry && ready){
@@ -510,7 +529,7 @@ inline void update(){
       gpu.reset();
     }else nextGpuRetry=0;
   }
-  maintainAnim(GetTickCount64());
+  if(!automaticEquip||customNozzle.clump)maintainAnim(GetTickCount64());
   bool allowed=controls();
   updateFlowInput(allowed && ready);
   auto delta=wheel.exchange(0);auto straight=narrow.exchange(false);
@@ -562,7 +581,8 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   if(!equipped||ped!=pedOwner||field<BYTE*>(ped,0x18)!=clumpOwner||
      !(field<float>(ped,0x540)>0)||(ped[0x46D]&1))return;
   lastModelPass=GetTickCount64();
-  const int test=attachmentDiagnostics?attachmentTest:3;
+  if(automaticEquip&&(!serverHose::enabled||!serverHose::current(serverHose::selected)))return;
+  const int test=!automaticEquip&&attachmentDiagnostics?attachmentTest:3;
   Frame bone{};
   boneValid=readHand(bone);
   renderedHandValid=boneValid;
@@ -602,7 +622,8 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
 inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
-  if(!equipped||!device||!deviceReady()||gpu.level<0)return;
+  if(!equipped||!device||!deviceReady()||gpu.level<0||
+     (automaticEquip&&(!serverHose::enabled||!serverHose::current(serverHose::selected))))return;
   // Post-processing may redirect the main scene to a color surface before EndScene.
   // Accept it only when this pass also rendered the local hand.
   const bool currentHand=renderedHandValid && GetTickCount64()-lastModelPass<100;
@@ -659,7 +680,27 @@ inline void __cdecl world(){
   }
   status(FAILED(gpu.drawError)?"DX9 pass failed":gpu.draws?"WaterFX submitted":"No WaterFX submissions");
 }
+inline void (__thiscall *renderObject)(BYTE *);
+inline void __fastcall renderObjectWithReplacement(BYTE *object,void *){
+  if(automaticEquip&&serverHose::enabled&&!deviceLost&&
+     object==serverHose::selected.entity&&customNozzle.submissions&&
+     lastModelPass&&GetTickCount64()-lastModelPass<150&&
+     serverHose::current(serverHose::selected)&&findPed()==pedOwner&&
+     field<float>(pedOwner,0x540)>0&&!(pedOwner[0x46D]&1)&&
+     !reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false)){
+    if(!serverHose::hidden){
+      serverHose::hidden=true;
+      serverHose::log("Original hose render replaced locally");
+    }
+    return;
+  }
+  renderObject(object);
+}
 inline bool install(){
+  serverHose::renderHook=MH_CreateHook(reinterpret_cast<void*>(0x59F180),
+    reinterpret_cast<void*>(renderObjectWithReplacement),reinterpret_cast<void**>(&renderObject))==MH_OK;
+  if(!serverHose::renderHook)
+    cadlog::event(cadlog::Level::Warning,"WaterFX hose","Object render hook unavailable");
   pedRenderHook=MH_CreateHook(reinterpret_cast<void*>(0x5E7680),
                      reinterpret_cast<void*>(renderPedWithNozzle),reinterpret_cast<void**>(&renderPed))==MH_OK;
   if(!pedRenderHook)cadlog::event(cadlog::Level::Warning,"WaterFX","Ped render hook unavailable");

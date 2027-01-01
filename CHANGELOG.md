@@ -1,3 +1,7 @@
+## LSFD CAD V1.8.0
+
+- WaterFX detecta automáticamente la manguera vinculada mediante /manguera y sustituye su render local cuando identifica un candidato único. [Notas](docs/release-v1.8.0.md).
+
 ## LSFD CAD V1.7.9
 
 - WaterFX incorpora audio de emisi?n en bucle, volumen persistente y posicionamiento est?reo desde la boquilla. [Notas](docs/release-v1.7.9.md).
