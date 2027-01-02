@@ -15,6 +15,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include "diagnostics/log.h"
+#include "firetruck407/runtime.h"
 #include <wincodec.h>
 #include <filesystem>
 #include <set>
@@ -151,6 +152,8 @@ HRESULT WINAPI frame(V *d) {
   static bool sampReported = false;
   if (!sampReported && GetTickCount64() >= nextSampReport) {
     sampReported = reportSamp(false);
+    if (sampReported && !testing)
+      Firetruck407Fix::installWhenReady();
     nextSampReport = GetTickCount64()+2000;
   }
   ++mapFrame;
@@ -325,6 +328,8 @@ DWORD WINAPI boot(void *module) try {
   if (a && SUCCEEDED(result)) {
     auto vt = *(void ***)d;
     auto hook = MH_Initialize();
+    if (hook == MH_OK && !testing)
+      Firetruck407Fix::installWhenReady();
     if (hook == MH_OK)
       hook = MH_CreateHook(vt[42], (void *)frame, (void **)&endScene);
     if (hook == MH_OK)

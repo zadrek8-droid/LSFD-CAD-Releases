@@ -164,6 +164,27 @@ class Log {
 
 public:
   ~Log() { if (file != INVALID_HANDLE_VALUE) CloseHandle(file); }
+  void exceptionLine(const char *subsystem, const char *message) noexcept {
+    std::unique_lock guard(lock, std::try_to_lock);
+    if (!guard || file == INVALID_HANDLE_VALUE) {
+      OutputDebugStringA(message);
+      return;
+    }
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char line[1024];
+    const int length = std::snprintf(line, sizeof line,
+        "%04u-%02u-%02u %02u:%02u:%02u.%03u [ERROR] [%s] %s\r\n",
+        t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,subsystem,message);
+    if (length <= 0 || length >= int(sizeof line) || bytes + DWORD(length) > limit) {
+      OutputDebugStringA(message);
+      return;
+    }
+    DWORD written{};
+    WriteFile(file, line, DWORD(length), &written, nullptr);
+    bytes += written;
+    FlushFileBuffers(file);
+  }
   bool start(const std::filesystem::path &dir,const std::filesystem::path &fallback = {}) {
     std::lock_guard guard(lock);
     if (file != INVALID_HANDLE_VALUE)

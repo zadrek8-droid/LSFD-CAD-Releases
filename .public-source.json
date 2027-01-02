@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "a30350681078fb4407083396e6b1b526130288cc",
+  "sourceCommit": "b6e6e6bd9e26c72d170b1de0bce717a839b7d683",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -37,6 +37,8 @@
     "client/cad/panel.h",
     "client/config.example.ini",
     "client/diagnostics/log.h",
+    "client/firetruck407/runtime.h",
+    "client/firetruck407/seats.h",
     "client/gps/route.h",
     "client/input/input.h",
     "client/input/queue.h",
@@ -130,6 +132,7 @@
     "docs/release-v1.1.1.md",
     "docs/release-v1.1.2.md",
     "docs/release-v1.1.3.md",
+    "docs/release-v1.10.0.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
     "docs/release-v1.3.1.md",
@@ -273,6 +276,7 @@
     "tests/check-api.ps1",
     "tests/check-hotfix.ps1",
     "tests/diagnostic_log.cpp",
+    "tests/firetruck407_seats.cpp",
     "tests/input_focus.cpp",
     "tests/input_sim.h",
     "tests/mdt_interaction.cpp",

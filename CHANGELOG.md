@@ -1,3 +1,7 @@
+## LSFD CAD V1.10.0
+
+- Habilita tres plazas de pasajero para el Firetruck 407 de cuatro puertas y registra las transiciones de salida para investigar el crash. Validaci?n ingame pendiente. [Notas](docs/release-v1.10.0.md).
+
 ## LSFD CAD V1.9.0
 
 - Sincronización de WaterFX por MFC para los modos independiente e integrado, con snapshot y secuencias por sesión.
