@@ -175,7 +175,7 @@ static void serverHoseIdentity(){
   puts("Server hose command, attachment changes, ambiguity and learned match OK");
 }
 
-int main(int argc,char**argv){
+int wmain(int argc,wchar_t **argv){
   serverHoseIdentity();
   physics();
   audioLifecycle();
@@ -220,7 +220,7 @@ int main(int argc,char**argv){
   Settings s;
   Frame hand{{1,0,0},0,{0,1,0},0,{0,0,1},0,{0,0,.35f},0};
   for(int q=0;q<=3;q++){
-    assert(gpu.load(d,std::string(argv[1])+"/",q));
+    assert(gpu.load(d,argv[1],q));
     assert(gpu.parts[0].mesh.size()==620*3);
     Attachment adjustment{{.2f,.3f,.4f},{0,0,90},{2,3,4}};
     Frame bone{{0,1,0},0,{-1,0,0},0,{0,0,1},0,{41,62,8},0};
@@ -266,7 +266,7 @@ int main(int argc,char**argv){
     assert(SUCCEEDED(d->Reset(&p)));
     assert(SUCCEEDED(gpu.createDeviceObjects(d)) && gpu.atlas[0]==atlas && gpu.level==q);
   }
-  assert(gpu.load(d,std::string(argv[1])+"/",2,false));
+  assert(gpu.load(d,argv[1],2,false));
   assert(!gpu.parts[0].tex);
   // Isolate every atlas with no nozzle geometry, core or diagnostic markers.
   gpu.debug=true;gpu.coreVisible=false;
@@ -284,7 +284,7 @@ int main(int argc,char**argv){
   }
   gpu.reset();
   for(int cycle=0;cycle<12;++cycle){
-    assert(gpu.load(d,std::string(argv[1])+"/",0,false));
+  assert(gpu.load(d,argv[1],0,false));
     f.clear();f.clear();
     gpu.reset();gpu.reset();
     assert(!f.active && f.pool.empty() && f.rings.empty() && gpu.level<0 && !gpu.vb && !gpu.state);

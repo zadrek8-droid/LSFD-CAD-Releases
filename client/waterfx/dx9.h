@@ -4,6 +4,7 @@
 #include <fstream>
 #include <string>
 #include <cstring>
+#include <filesystem>
 namespace waterfx {
 struct Frame {
   Point x;DWORD a;Point y;DWORD b;Point z;DWORD c;Point pos;DWORD d;
@@ -63,14 +64,19 @@ struct GPU {
     for(int i=0;i<height && in;i++)in.read((char*)locked.pBits+locked.Pitch*i,width*4);
     return SUCCEEDED(tex->UnlockRect(mip)) && bool(in);
   }
-  bool load(IDirect3DDevice9 *d,const std::string &base,int q,bool fixtureModel=true){
+  std::string loadError;
+  bool load(IDirect3DDevice9 *d,const std::filesystem::path &base,int q,bool fixtureModel=true){
     reset();
     batch.reserve(capacity);
     loading="nozzle.wfx";
-    std::ifstream model(base+"nozzle.wfx",std::ios::binary);
+    loadError.clear();
+    std::ifstream model(base/"nozzle.wfx",std::ios::binary);
+    if(!model){loadError="cannot open";return false;}
     DWORD tag=0,count=0;
     model.read((char*)&tag,4).read((char*)&local,sizeof local).read((char*)&count,4);
-    if(!model||!(len(local.origin)<1.f)||tag!=0x31584657||count!=4||!(std::abs(len(local.axis)-1)<.001f))return false;
+    if(!model||!(len(local.origin)<1.f)||tag!=0x31584657||count!=4||!(std::abs(len(local.axis)-1)<.001f)){
+      loadError="invalid WFX1 header";return false;
+    }
     if(fixtureModel)for(auto &part:parts){
       UINT w=0,h=0,n=0;
       model.read((char*)&w,4).read((char*)&h,4).read((char*)&n,4);
@@ -85,7 +91,8 @@ struct GPU {
       "water_core","water_turbulence","water_distortion","water_normal"};
     for(int i=0;i<LayerCount+4;i++){
       loading=files[i];
-      std::ifstream file(base+files[i]+".dds",std::ios::binary);
+      std::ifstream file(base/(std::string(files[i])+".dds"),std::ios::binary);
+      if(!file){loadError="cannot open";return false;}
       DWORD head[32]{};
       int w=i<LayerCount?2048:1024;
       if(!file.read((char*)head,128)||head[0]!=0x20534444 || head[1]!=124 || head[3]!=unsigned(w)||

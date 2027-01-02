@@ -5,34 +5,35 @@ inline ULONGLONG remoteDraw=0;
 inline BYTE *remoteOriginal(sync::Peer &peer){
   if(!peer.integrated||!serverHose::enabled||!peer.wrapper||!peer.pose.ped)return nullptr;
   const auto signature=serverHose::learned.find(sync::scope);
-  if(signature==serverHose::learned.end()||!signature->is_object())return nullptr;
-  const auto kind=signature->find("dynamic"),model=signature->find("model");
-  if(kind==signature->end()||!kind->is_boolean()||model==signature->end()||!model->is_number_integer())return nullptr;
   serverHose::Pools pools{peer.wrapper};
   BYTE *all=nullptr;
-  const bool dynamic=kind->get<bool>();
-  struct ObjectSlots {
-    int active[serverHose::objectCount];
-    BYTE *objects[serverHose::objectCount];
-  } objects{};
-  if(dynamic&&(!SampFocus::read(sync::net+0x3de,all)||!all||
-     !SampFocus::read(all+0x14,pools.objects)||!pools.objects||
-     !SampFocus::read(pools.objects+4,objects)))return nullptr;
-  BYTE *match=nullptr;
-  const unsigned count=dynamic?serverHose::objectCount:10;
-  for(unsigned slot=0;slot<count;++slot){
-    if(dynamic&&(!objects.active[slot]||!objects.objects[slot]))continue;
-    serverHose::Mount mount;
-    if(!serverHose::readMount(pools,peer.pose.ped,int(slot)+(dynamic?10:0),mount,
-                              dynamic?objects.objects[slot]:nullptr)||
-       !mount.entity||!mount.visible||!mount.linked||mount.model!=*model)continue;
-    if(mount.profile()==*signature){
-      if(match)return nullptr;
-      match=mount.entity;
-      peer.originalSlot=mount.slot;
-    }
+  if(!SampFocus::read(sync::net+0x3de,all)||!all||
+     !SampFocus::read(all+0x14,pools.objects)||!pools.objects)return nullptr;
+  std::vector<serverHose::Mount> mounts;
+  if(!serverHose::snapshot(pools,peer.pose.ped,peer.pose.clump,mounts))return nullptr;
+  const J profile=signature!=serverHose::learned.end()?*signature:peer.originalProfile;
+  const auto match=serverHose::uniqueHose(mounts,profile);
+  if(!match.entity){
+    peer.originalCandidate=nullptr;
+    return nullptr;
   }
-  return match;
+  if(profile.is_null()&&peer.originalCandidate!=match.profile()){
+    peer.originalCandidate=match.profile();
+    return nullptr;
+  }
+  peer.originalSlot=match.slot;
+  peer.originalProfile=match.profile();
+  return match.entity;
+}
+inline bool remoteMountCurrent(const sync::Peer &peer,BYTE *object){
+  if(!object||peer.originalSlot<0||peer.originalProfile.is_null())return false;
+  serverHose::Pools pools{peer.wrapper};
+  BYTE *all=nullptr;
+  if(peer.originalSlot>=10&&(!SampFocus::read(sync::net+0x3de,all)||!all||
+     !SampFocus::read(all+0x14,pools.objects)||!pools.objects))return false;
+  serverHose::Mount mount;
+  return serverHose::readMount(pools,peer.pose.ped,peer.originalSlot,mount)&&
+    mount.entity==object&&mount.linked&&mount.visible&&mount.profile()==peer.originalProfile;
 }
 inline bool remoteValid(BYTE *player,BYTE *ped){
   BYTE state=0;
@@ -102,7 +103,7 @@ inline void updateRemote(ULONGLONG now){
     maintainPose(peer.pose,now,animationHook,count);
     if(peer.integrated&&now>=peer.originalCheck){
       peer.hidden=remoteOriginal(peer);
-      peer.originalCheck=now+1000;
+      peer.originalCheck=now+(peer.hidden?1000:250);
     }
   }
   if(nearby.empty()&&remoteNozzle.attempted)remoteNozzle.clear();
@@ -112,7 +113,8 @@ inline void submitRemote(BYTE *ped){
     if(peer.pose.ped!=ped||!remoteCurrent(id,peer))continue;
     Frame bone{};
     if(!readHand(peer.pose.clump,bone))return;
-    if(!remoteNozzle.attempted&&!remoteNozzle.load(root+"Resources/WaterFX/",false))
+    if(peer.integrated&&serverHose::enabled&&!remoteMountCurrent(peer,peer.hidden))return;
+    if(!remoteNozzle.attempted&&!remoteNozzle.load(resourceDirectory,false))
       cadlog::event(cadlog::Level::Warning,"WATERFX_MFC",remoteNozzle.error);
     if(!remoteNozzle.clump)return;
     peer.hand=peer.mount.apply(bone);
@@ -122,7 +124,7 @@ inline void submitRemote(BYTE *ped){
     return;
   }
 }
-inline void drawRemote(const D3DMATRIX &view,const D3DMATRIX &projection){
+inline void drawRemote(const D3DMATRIX &view,const D3DMATRIX &projection,bool draw){
   const auto now=GetTickCount64();
   const float dt=remoteDraw?float(now-remoteDraw)/1000.f:.016f;
   remoteDraw=now;
@@ -145,7 +147,7 @@ inline void drawRemote(const D3DMATRIX &view,const D3DMATRIX &projection){
   }
   std::sort(streams.begin(),streams.end(),[](const auto &a,const auto &b){return a.first<b.first;});
   RemoteCues cues{};
-  unsigned voices=0,rays=0;
+  unsigned voices=0,rays=0,considered=0;
   sync::activeStreams=0;
   std::array<Settings,sync::maxStreams> profiles{};
   std::array<GPU::StreamDraw,sync::maxStreams> batch{};
@@ -154,7 +156,21 @@ inline void drawRemote(const D3DMATRIX &view,const D3DMATRIX &projection){
   const auto quota=std::min<unsigned>(limits[settings.quality],remoteBudget)/
     std::max<unsigned>(1,std::min<unsigned>(unsigned(streams.size()),sync::maxStreams));
   for(const auto &[distance,peer]:streams){
-    if(draws==sync::maxStreams||distance>=sync::distance){
+    if(considered==sync::maxStreams||distance>=sync::distance){
+      peer->particles.reset();
+      continue;
+    }
+    ++considered;
+    auto pose=gpu.emitter(peer->hand);
+    if(peer->flow){
+      ++sync::activeStreams;
+      if(soundSettings.enabled&&sync::volume>0&&voices<remoteVoices){
+        const auto offset=pose.origin-listener;
+        const auto mix=soundPosition(len(offset),dot(offset,right),sync::volume/100.f);
+        cues[voices++]={peer->session,{true,mix.gain,mix.pan,now}};
+      }
+    }
+    if(!draw||(peer->integrated&&serverHose::enabled&&!remoteMountCurrent(*peer,peer->hidden))){
       peer->particles.reset();
       continue;
     }
@@ -170,20 +186,12 @@ inline void drawRemote(const D3DMATRIX &view,const D3DMATRIX &projection){
     profile.splash*=lod;
     if(!peer->particles)peer->particles=std::make_unique<Flow>(unsigned(profile.budget),160);
     auto &effect=*peer->particles;
-    auto pose=gpu.emitter(peer->hand);
     pose.axis=aimDirection(pose.axis,peer->shownYaw,peer->shownPitch);
     const bool trace=distance<45;
     effect.tick(profile,pose,peer->flow,dt,lod,[&](Point from,Point to){
       return trace&&rays++<12?collide(from,to):Plane{};
     });
-    if(peer->flow){
-      ++sync::activeStreams;
-      if(soundSettings.enabled&&sync::volume>0&&voices<remoteVoices){
-        const auto offset=pose.origin-listener;
-        const auto mix=soundPosition(len(offset),dot(offset,right),sync::volume/100.f);
-        cues[voices++]={peer->session,{true,mix.gain,mix.pan,now}};
-      }
-    }else if(effect.pool.empty()&&effect.rings.empty()){
+    if(!peer->flow&&effect.pool.empty()&&effect.rings.empty()){
       peer->particles.reset();
       continue;
     }

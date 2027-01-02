@@ -59,6 +59,16 @@ if ([version]$Version -ge [version]'1.7.2') {
     }
   }
 }
+if ([version]$Version -ge [version]'1.10.1') {
+  $audio = Join-Path $folder 'water-flow.wav'
+  if (!(Test-Path -LiteralPath $audio -PathType Leaf) -or
+      (Get-FileHash -LiteralPath $audio).Hash -ne '16210a5b7edacee77ae13684e5d5a8ea113e80703bf5464f95815d34d264799f') {
+    throw 'Missing or unapproved WaterFX loop.'
+  }
+  if (!(Test-Path -LiteralPath (Join-Path $folder 'waterfx-transform.defaults.json') -PathType Leaf)) {
+    throw 'Missing WaterFX transform defaults.'
+  }
+}
 $excluded = '(?i)(?:^|[\\/])(?:member-pass[^\\/]*|cad-access-token[^\\/]*|\.env[^\\/]*|logs?|cache|__pycache__|\.git|node_modules|crashdumps?)(?:[\\/]|$)|\.(?:blend\d?|log|tmp|bak|dmp|pdb|key|pem|pfx|cpp|ps1|py|sqlite(?:-wal|-shm)?|db)$'
 $files = @(Get-ChildItem -LiteralPath $distributionRoot -File -Recurse -Force |
   Where-Object {
@@ -118,8 +128,15 @@ $header = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($publishe
 if ($header -notmatch ('(?m)^#define CAD_VERSION_STRING "' + [regex]::Escape($Version) + '"\s*$')) {
   throw 'The public source version must match the compiled ASI.'
 }
-& gh release view "v$displayVersion" --repo $repo --json tagName 2>$null | Out-Null
-if ($LASTEXITCODE) {
+$previousPreference = $ErrorActionPreference
+try {
+  $ErrorActionPreference = 'Continue'
+  & gh release view "v$displayVersion" --repo $repo --json tagName 2>$null | Out-Null
+  $releaseExists = $LASTEXITCODE -eq 0
+} finally {
+  $ErrorActionPreference = $previousPreference
+}
+if (!$releaseExists) {
   & gh release create "v$displayVersion" $package --repo $repo --target $publicCommit --title "LSFD CAD V$displayVersion" --notes-file $notes
 } else {
   & gh release upload "v$displayVersion" $package --repo $repo

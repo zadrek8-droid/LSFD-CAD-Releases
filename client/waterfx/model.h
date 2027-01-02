@@ -1,5 +1,6 @@
 #pragma once
 #include "dx9.h"
+#include "resources.h"
 
 namespace waterfx {
 template<class Result,class... Args>
@@ -34,7 +35,9 @@ struct NozzleAsset {
   }
 
   static std::vector<char> stock(const char *name){
-    std::ifstream img("models/gta3.img",std::ios::binary);
+    const auto game = moduleDirectory(nullptr);
+    if(game.empty())return {};
+    std::ifstream img(game/"models"/"gta3.img",std::ios::binary);
     char magic[4];uint32_t count=0;
     if(!img.read(magic,4).read((char*)&count,4)||memcmp(magic,"VER2",4)||count>100000)return {};
     struct Entry {uint32_t sector;uint16_t sectors,archive;char name[24];};
@@ -53,19 +56,27 @@ struct NozzleAsset {
     return {};
   }
 
-  static void *read(const std::string &path,bool vanilla,const char *name,unsigned type,unsigned loader){
+  static void *read(const std::filesystem::path &path,bool vanilla,const char *name,unsigned type,
+                    unsigned loader,std::string &error){
     struct Memory {const void *start;unsigned length;};
     auto bytes=vanilla?stock(name):std::vector<char>{};
-    if(vanilla&&bytes.empty())return nullptr;
+    if(!vanilla){
+      std::ifstream file(path,std::ios::binary|std::ios::ate);
+      if(!file){error="Cannot open resource";return nullptr;}
+      const auto size=file.tellg();
+      if(size<12||size>16*1024*1024){error="Invalid resource size";return nullptr;}
+      bytes.resize(static_cast<std::size_t>(size));
+      if(!file.seekg(0).read(bytes.data(),size)){error="Resource read failed";return nullptr;}
+    }
+    if(bytes.empty()){error="Stock IMG member unavailable";return nullptr;}
     Memory memory{bytes.data(),unsigned(bytes.size())};
-    const void *source=vanilla?static_cast<const void*>(&memory):path.c_str();
-    // rwSTREAMMEMORY / rwSTREAMFILENAME, rwSTREAMREAD.
-    void *stream=rw<void*>(0x7ECEF0,vanilla?3:2,1,source);
-    if(!stream)return nullptr;
+    void *stream=rw<void*>(0x7ECEF0,3,1,&memory);
+    if(!stream){error="RenderWare memory stream open failed";return nullptr;}
     void *result=nullptr;
     if(rw<int>(0x7ED2D0,stream,type,static_cast<unsigned*>(nullptr),static_cast<unsigned*>(nullptr)))
       result=rw<void*>(loader,stream);
     rw<int>(0x7ECE20,stream,static_cast<void*>(nullptr));
+    if(!result)error="RenderWare chunk decode failed";
     return result;
   }
 
@@ -75,17 +86,17 @@ struct NozzleAsset {
     if(*reinterpret_cast<void**>(static_cast<BYTE*>(atomic)+0x18))++asset.geometries;
     return atomic;
   }
-  bool load(const std::string &base,bool vanilla){
+  bool load(const std::filesystem::path &base,bool vanilla){
     if(attempted)return clump&&geometries;
     attempted=true;
-    path=vanilla?"models/gta3.img (bat.dff + bat.txd)":base+"lsfd_hose_ribbed";
-    dict=read(base+"lsfd_hose_ribbed.txd",vanilla,"bat.txd",0x16,0x804C30);
-    if(!dict){error="TXD stream read failed";return false;}
+    path=vanilla?"models/gta3.img (bat.dff + bat.txd)":"Resources/WaterFX/lsfd_hose_ribbed";
+    dict=read(base/"lsfd_hose_ribbed.txd",vanilla,"bat.txd",0x16,0x804C30,error);
+    if(!dict){error="TXD: "+error;return false;}
     auto previous=rw<void*>(0x7F3A90);
     rw<void*>(0x7F3A70,dict);
-    clump=read(base+"lsfd_hose_ribbed.dff",vanilla,"bat.dff",0x10,0x74B420);
+    clump=read(base/"lsfd_hose_ribbed.dff",vanilla,"bat.dff",0x10,0x74B420,error);
     rw<void*>(0x7F3A70,previous);
-    if(!clump){error="DFF clump stream read failed";return false;}
+    if(!clump){error="DFF: "+error;return false;}
     rw<void*>(0x749B70,clump,inspect,this);
     error=geometries?"":"No renderable geometry";
     return geometries!=0;

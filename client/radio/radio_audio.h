@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <memory>
 #include <random>
+#include "../waterfx/resources.h"
 namespace portable {
 namespace fs = std::filesystem;
 struct Options {
@@ -104,7 +105,8 @@ struct Bass {
       std::wstring file(path);
       file.resize(file.find_last_of(L"\\") + 1);
       file += L"bass.dll";
-      const auto bundled = fs::path(root) / "lib" / "lsfd_bass.dll";
+      const auto bundled = (waterfx::dataDirectory.empty()?fs::path(root):waterfx::dataDirectory) /
+                           "lib" / "lsfd_bass.dll";
       constexpr DWORD search = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
       dll = LoadLibraryExW(bundled.c_str(), nullptr, search);
       privateLibrary = dll != nullptr;
@@ -426,7 +428,7 @@ void runAudio() {
   }
   waterfx::WaterLoop<Bass> water(api);
   std::map<S,std::unique_ptr<waterfx::WaterLoop<Bass>>> remoteWater;
-  const auto waterPath=base.parent_path()/"WaterFX"/"water-flow.wav";
+  const auto waterPath=waterfx::resourceDirectory/"water-flow.wav";
   ULONGLONG nextWaterError=0;
   DWORD motors[2]{},clickFx=0,speakerFx=0; float levels[2]{};
   DWORD bed = 0, voice = 0, fx = 0, mdtFx = 0;

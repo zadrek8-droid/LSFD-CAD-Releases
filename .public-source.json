@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "b6e6e6bd9e26c72d170b1de0bce717a839b7d683",
+  "sourceCommit": "a3491a8ef11de8736c74a31e4b59519586cf0cfe",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -88,11 +88,13 @@
     "client/waterfx/audio.h",
     "client/waterfx/config.h",
     "client/waterfx/dx9.h",
+    "client/waterfx/equipment.h",
     "client/waterfx/flow.h",
     "client/waterfx/hose_identity.h",
     "client/waterfx/model.h",
     "client/waterfx/pose.h",
     "client/waterfx/remote.h",
+    "client/waterfx/resources.h",
     "client/waterfx/runtime.h",
     "client/waterfx/server_hose.h",
     "client/waterfx/sync.h",
@@ -133,6 +135,7 @@
     "docs/release-v1.1.2.md",
     "docs/release-v1.1.3.md",
     "docs/release-v1.10.0.md",
+    "docs/release-v1.10.1.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
     "docs/release-v1.3.1.md",
@@ -287,6 +290,8 @@
     "tests/queue_win.cpp",
     "tests/radio06.cpp",
     "tests/release_auth_host.cpp",
-    "tests/waterfx.cpp"
+    "tests/waterfx.cpp",
+    "tests/waterfx_package.py",
+    "tests/waterfx_sync.cpp"
   ]
 }

@@ -11,8 +11,10 @@ foreach($f in "$m/src/buffer.c","$m/src/hook.c","$m/src/trampoline.c","$m/src/hd
 $o="$objectDir/"+[IO.Path]::GetFileName($f)+".o"
 if(!(Test-Path $o)){& $cc @flags -c $f -o $o;if($LASTEXITCODE){exit 1}}
 }
-$commit = & git rev-parse --verify HEAD 2>$null
-if (!$commit -or $commit -notmatch '^[a-f0-9]{40}$') { $commit = 'unknown' }
+$commit = & git rev-parse --verify 'HEAD^{commit}'
+if ($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40}$' -or $commit -match '^0{40}$') {
+  throw 'A valid Git commit is required for the ASI build identity.'
+}
 $buildInfo = Join-Path (Resolve-Path $objectDir).Path 'build_commit.h'
 Set-Content -LiteralPath $buildInfo -Encoding ASCII -Value ('#define CAD_BUILD_COMMIT "' + $commit + '"')
 $windres=$cc.Replace('clang.exe','windres.exe')

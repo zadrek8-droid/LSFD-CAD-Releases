@@ -53,6 +53,9 @@ if ([version]$version -ge [version]'1.7.0') {
     if ((Get-FileHash -LiteralPath $src).Hash -ne $digest) { throw "WaterFX mismatch in $src" }
     Copy-Item -LiteralPath $src -Destination $target
   }
+  if (!$ApprovedWaterAudio -and [version]$version -ge [version]'1.10.1') {
+    $ApprovedWaterAudio = Join-Path $WaterAssets 'water-flow.wav'
+  }
   if ($ApprovedWaterAudio) {
     $expectedAudio = '16210a5b7edacee77ae13684e5d5a8ea113e80703bf5464f95815d34d264799f'
     if ((Get-FileHash -LiteralPath $ApprovedWaterAudio).Hash -ne $expectedAudio) {

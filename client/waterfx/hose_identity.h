@@ -48,6 +48,20 @@ inline bool sameVisibleMount(const std::vector<Mount> &set,const Mount &mount){
   });
 }
 
+inline Mount uniqueHose(const std::vector<Mount> &mounts,const ConfigJson &signature){
+  Mount match;
+  for(const auto &mount:mounts){
+    if(!eligible(mount)||(!signature.is_null()&&mount.profile()!=signature))continue;
+    if(match.entity)return {};
+    match=mount;
+  }
+  return match;
+}
+
+constexpr bool hoseMissingLongEnough(ULONGLONG now,ULONGLONG since,bool withdrawal){
+  return since&&now>=since&&now-since>=(withdrawal?600:1500);
+}
+
 inline Mount identify(const std::vector<Mount> &seen,const std::vector<Mount> &previous,
                       const std::vector<Mount> &after,const ConfigJson &learned){
   Mount match,known;

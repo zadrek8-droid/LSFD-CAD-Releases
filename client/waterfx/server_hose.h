@@ -122,6 +122,7 @@ inline ULONGLONG until=0,nextSample=0,withdrawUntil=0;
 inline bool withdrawal=false,hidden=false;
 inline BYTE *renderTarget=nullptr;
 inline ULONGLONG missingSince=0,armedAt=0;
+inline ULONGLONG nextRebind=0,nextKnownCheck=0;
 inline unsigned diagnosticLines=0,omittedLines=0;
 inline ConfigJson lastAnimations;
 inline bool activationReported=false;
@@ -230,6 +231,8 @@ inline void reset(){
   withdrawal=hidden=false;
   renderTarget=nullptr;
   missingSince=armedAt=0;
+  nextRebind=0;
+  nextKnownCheck=0;
   activationReported=false;
 }
 inline void (__thiscall *send)(void *,const char *);
@@ -311,21 +314,50 @@ inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
     reset();
     scope=apparatusCad::tiller::sync::serverScope(net);
     if(scope.empty())return;
-    if(now<nextObserverAttempt)return;
-    if(!installObserver(f)){
-      nextObserverAttempt=now+5000;
-      log("Command observer unavailable");
-      return;
-    }
     module=f.base;session=net;ped=owner;clump=ownerClump;
     gameThread=GetCurrentThreadId();
   }
+  if(!send&&now>=nextObserverAttempt){
+    if(!installObserver(f)){
+      nextObserverAttempt=now+5000;
+      log("Command observer unavailable");
+    }
+  }
+  if(!selected.entity&&!until&&now>=nextKnownCheck){
+    nextKnownCheck=now+500;
+    const auto signature=learned.find(scope);
+    Pools p;
+    std::vector<Mount> mounts;
+    if(signature!=learned.end()&&pools(session,ped,p)&&snapshot(p,ped,clump,mounts)){
+      selected=uniqueHose(mounts,*signature);
+      if(selected.entity){
+        renderTarget=selected.entity;
+        armedAt=now;
+        log("Previously confirmed hose detected on local character");
+      }
+    }
+  }
   if(selected.entity){
     renderTarget=currentEntity();
+    if(!renderTarget&&!withdrawal&&now>=nextRebind){
+      nextRebind=now+150;
+      Pools p;
+      std::vector<Mount> mounts;
+      if(pools(session,ped,p)&&snapshot(p,ped,clump,mounts)){
+        const auto replacement=uniqueHose(mounts,selected.profile());
+        if(replacement.entity){
+          selected=replacement;
+          renderTarget=replacement.entity;
+          hidden=false;
+          log("Selected hose rebound after attachment recreation");
+        }
+      }
+    }
     if(renderTarget)missingSince=0;
     else if(!missingSince)missingSince=now;
-    if(missingSince&&now-missingSince>=600){
-      if(withdrawal&&now<=withdrawUntil){
+    const bool withdrawing=withdrawal&&now<=withdrawUntil;
+    if(hoseMissingLongEnough(now,missingSince,withdrawing)){
+      if(withdrawing){
         const auto signature=selected.profile();
         if(!learned.contains(scope)||learned[scope]!=signature){
           learned[scope]=signature;
@@ -334,7 +366,7 @@ inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
           else log("Learned profile from correlated equip and removal");
         }
       }
-      log("Selected hose absent or changed for 600 ms; restoring original render");
+      log("Selected hose remained absent; restoring original render");
       selected={};
       hidden=false;
       missingSince=armedAt=0;

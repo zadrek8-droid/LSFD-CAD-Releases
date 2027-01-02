@@ -1,4 +1,5 @@
 #pragma once
+#include "equipment.h"
 namespace waterfx::sync {
 inline bool enabled=true,show=true,supported=false;
 inline int volume=70;
@@ -19,6 +20,7 @@ struct Peer {
   BYTE *player=nullptr,*wrapper=nullptr,*hidden=nullptr;
   ULONGLONG rendered=0,originalCheck=0;
   int originalSlot=-1;
+  J originalProfile,originalCandidate;
   Frame hand{};
   PoseOwner pose;
   std::unique_ptr<Flow> particles;
@@ -47,6 +49,7 @@ inline void release(unsigned id,Peer &peer){
   releasePose(peer.pose,player==peer.player?gamePed(player,wrapper):nullptr);
   peer.particles.reset();
   peer.wrapper=peer.hidden=nullptr;
+  peer.originalCandidate=nullptr;
   peer.rendered=0;
 }
 inline void clear(){
@@ -74,6 +77,8 @@ inline void state(const J &data){
       release(id,it->second);
       it->second.revision=revision;
       it->second.equipped=false;
+      it->second.flow=false;
+      it->second.continuous=false;
     }
     ++received;
     return;
@@ -93,6 +98,13 @@ inline void state(const J &data){
     peer.shownYaw=yaw;peer.shownPitch=pitch;
   }
   peer.revision=revision;
+  if(peer.integrated!=integrated){
+    peer.originalProfile=nullptr;
+    peer.originalCandidate=nullptr;
+    peer.originalSlot=-1;
+    peer.hidden=nullptr;
+    peer.originalCheck=0;
+  }
   peer.equipped=true;
   peer.mount=mount;
   peer.yaw=yaw;peer.pitch=pitch;peer.speed=speed;peer.spread=spread;
@@ -103,9 +115,16 @@ inline void receive(const S &op,const J &message){
   const auto &data=message["payload"];
   try{
     if(op=="connected"||op=="lost"){supported=false;reset();}
-    else if(op=="session")supported=data.value("waterfxVersion",0)==1;
-    else if(op=="waterfx.snapshot"&&!joinRequest.empty()&&message.value("requestId",S{})==joinRequest&&
-            data.at("scope")==scope){
+    else if(op=="session"){
+      supported=data.value("waterfxVersion",0)==1;
+      cadlog::event(supported?cadlog::Level::Info:cadlog::Level::Warning,"WATERFX_MFC",
+        supported?"MFC supports WaterFX protocol 1":"MFC session does not advertise WaterFX protocol 1");
+    }
+    else if(op=="waterfx.snapshot"){
+      if(joinRequest.empty()||message.value("requestId",S{})!=joinRequest||data.at("scope")!=scope){
+        cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","WaterFX snapshot did not match the pending join");
+        return;
+      }
       const auto token=data.at("session").get<S>();
       const auto &states=data.at("states");
       if(token.size()!=36||!states.is_array()||states.size()>128)return;
@@ -122,6 +141,9 @@ inline void receive(const S &op,const J &message){
         release(id,it->second);
         peers.erase(it);
       }
+    }else if(op=="error"&&!joinRequest.empty()&&message.value("requestId",S{})==joinRequest){
+      cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","MFC rejected the WaterFX join request");
+      joinRequest.clear();
     }else if(op=="waterfx.error"){
       const auto code=data.value("code",S{});
       if(code=="expired"||code=="join_required")reset();
@@ -139,7 +161,7 @@ inline void receive(const S &op,const J &message){
     cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","Invalid WaterFX value");
   }
 }
-inline void tick(BYTE *base,BYTE *connection,bool active,bool integrated,bool fire,bool continuous,
+inline void tick(BYTE *base,BYTE *connection,Equipment equipment,bool fire,bool continuous,
                  float yaw,float pitch,const Settings &settings,const Attachment &mount){
   BYTE *pools=nullptr,*pool=nullptr;
   unsigned short id=0xffff;
@@ -153,17 +175,33 @@ inline void tick(BYTE *base,BYTE *connection,bool active,bool integrated,bool fi
     if(!session.empty()||!joinRequest.empty()||!peers.empty())reset();
     net=connection;module=base;players=pool;localId=id;scope=nextScope;
   }
+  static const char *lastGate=nullptr;
+  const char *gateStatus=!enabled?"Synchronization disabled":
+    !online?"Waiting for CAD WebSocket":!supported?"Waiting for WaterFX protocol capability":
+    !connection?"Waiting for connected SA-MP 0.3.DL-R1":scope.empty()?"SA-MP server scope unavailable":
+    !players||localId>=1004?"SA-MP player identity unavailable":"SA-MP identity ready";
+  if(gateStatus!=lastGate){
+    cadlog::event(cadlog::Level::Info,"WATERFX_MFC",gateStatus);
+    lastGate=gateStatus;
+  }
   if(!enabled||!supported||!online||scope.empty()||localId>=1004)return;
   const auto now=GetTickCount64();
   if(session.empty()){
     if(now>=nextJoin){
+      if(!joinRequest.empty())
+        cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","WaterFX snapshot timed out");
       joinRequest=sendOp("waterfx.sync",{{"action","join"},{"scope",scope},{"player",localId}});
-      nextJoin=now+2000;
+      cadlog::event(joinRequest.empty()?cadlog::Level::Warning:cadlog::Level::Info,"WATERFX_MFC",
+        joinRequest.empty()?"WaterFX join could not be queued":"WaterFX join queued");
+      nextJoin=now+10000;
     }
     return;
   }
   if(now>=nextPulse&&!sendOp("waterfx.sync",{{"action","pulse"}}).empty())nextPulse=now+4000;
+  const bool active=equipment!=Equipment::None;
+  const bool integrated=equipment==Equipment::Gamemode;
   if(!active&&previous.is_null())return;
+  fire=active&&fire;
   const auto quantize=[](float v){return std::round(v*20.f)/20.f;};
   J data={{"action","state"},{"equipped",active},{"mode",integrated?"gamemode":"manual"},
           {"flow",fire},{"continuous",fire&&continuous},{"yaw",quantize(yaw)},{"pitch",quantize(pitch)},
@@ -175,6 +213,9 @@ inline void tick(BYTE *base,BYTE *connection,bool active,bool integrated,bool fi
   auto frame=data;
   frame["sequence"]=sequence+1;
   if(!sendOp("waterfx.sync",frame).empty()){
+    if(previous.is_null()||previous["equipped"]!=data["equipped"]||previous["mode"]!=data["mode"])
+      cadlog::event(cadlog::Level::Info,"WATERFX_MFC",
+        S(active?"Equipment published | ":"Unequip published | ")+(integrated?"gamemode":"manual"));
     ++sequence;++sent;
     lastSent=now;
     previous=std::move(data);

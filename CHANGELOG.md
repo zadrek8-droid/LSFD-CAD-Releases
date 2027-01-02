@@ -1,3 +1,8 @@
+## LSFD CAD V1.10.1
+
+- Unifica la sincronizaci?n de WaterFX manual y del gamemode. Conserva la sesi?n al recrearse la manguera y publica desde el equipamiento confirmado.
+- Carga los recursos de WaterFX desde el ASI mediante rutas Unicode y registra los diagn?sticos de sala y de recursos por separado. [Notas](docs/release-v1.10.1.md).
+
 ## LSFD CAD V1.10.0
 
 - Habilita tres plazas de pasajero para el Firetruck 407 de cuatro puertas y registra las transiciones de salida para investigar el crash. Validaci?n ingame pendiente. [Notas](docs/release-v1.10.0.md).

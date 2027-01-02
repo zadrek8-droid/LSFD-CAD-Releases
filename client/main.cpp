@@ -16,6 +16,7 @@
 #include <shellapi.h>
 #include "diagnostics/log.h"
 #include "firetruck407/runtime.h"
+#include "waterfx/resources.h"
 #include <wincodec.h>
 #include <filesystem>
 #include <set>
@@ -248,6 +249,13 @@ HRESULT WINAPI reset(V *d, D3DPRESENT_PARAMETERS *p) {
 DWORD WINAPI boot(void *module) try {
   cadlog::start((HMODULE)module);
   reportWindows();
+  const auto moduleDir = waterfx::moduleDirectory(static_cast<HMODULE>(module));
+  if (moduleDir.empty()) {
+    cadlog::event(cadlog::Level::Fatal,"Resources","ASI module directory unavailable");
+    return 0;
+  }
+  waterfx::dataDirectory = moduleDir / L"LSFD_CAD";
+  waterfx::resourceDirectory = waterfx::dataDirectory / L"Resources" / L"WaterFX";
   char path[MAX_PATH]{};
   const auto pathLength = GetModuleFileNameA((HMODULE)module, path, MAX_PATH);
   if (!pathLength || pathLength >= MAX_PATH) {
