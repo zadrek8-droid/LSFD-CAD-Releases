@@ -1,6 +1,7 @@
 #pragma once
 
 #include "seats.h"
+#include "exit_sync.h"
 #include "../diagnostics/log.h"
 #include <MinHook.h>
 #include <cstdint>
@@ -20,11 +21,72 @@ inline LeaveTask originalFirst{}, originalNext{};
 inline SetPedOut originalSetOut{};
 inline thread_local const char *exitStage{};
 inline thread_local bool writingException{};
+using NeedsOnFoot = BOOL (__thiscall *)(void *, short, short, short);
+inline NeedsOnFoot originalNeedsOnFoot{};
+inline std::atomic<std::uintptr_t> syncBase{};
 
 template<class T> T field(const void *object, std::size_t offset) {
   T value{};
   std::memcpy(&value, static_cast<const BYTE *>(object) + offset, sizeof value);
   return value;
+}
+
+template<class T> bool readField(const void *object, std::size_t offset, T &value) {
+  return object && ReadProcessMemory(GetCurrentProcess(), static_cast<const BYTE *>(object) + offset,
+                                    &value, sizeof value, nullptr);
+}
+
+struct LocalExit {
+  const void *net{}, *player{}, *ped{}, *vehicle{};
+  ExitSeat seat{};
+  ULONGLONG finished{};
+};
+inline thread_local LocalExit pendingExit{};
+
+inline LocalExit localExit(const void *ped, const void *vehicle, ExitSeat seat) {
+  LocalExit exit{};
+  const void *pools{}, *players{}, *wrapper{}, *localPed{};
+  int state{};
+  const auto base = syncBase.load();
+  if (!base || seat == ExitSeat::Untracked ||
+      !readField(reinterpret_cast<const void *>(base), 0x2aca24, exit.net) ||
+      !readField(exit.net, 0x3cd, state) || state != 5 ||
+      !readField(exit.net, 0x3de, pools) || !readField(pools, 8, players) ||
+      !readField(players, 0x1e, exit.player) || !readField(exit.player, 0, wrapper) ||
+      !readField(wrapper, 0x2a4, localPed) || localPed != ped)
+    return {};
+  exit.ped = ped;
+  exit.vehicle = vehicle;
+  exit.seat = seat;
+  return exit;
+}
+
+inline BOOL __fastcall needsOnFoot(void *player, void *, short keys, short x, short y) {
+  const BOOL native = originalNeedsOnFoot(player, keys, x, y);
+  if (!pendingExit.ped ||
+      reinterpret_cast<std::uintptr_t>(__builtin_return_address(0)) != syncBase.load() + 0x797e)
+    return native;
+  const auto exit = pendingExit;
+  pendingExit = {};
+  const auto current = localExit(exit.ped, exit.vehicle, exit.seat);
+  DWORD flags{};
+  BYTE action{};
+  const void *vehicle{};
+  if (!readField(current.ped, 0x46c, flags) || !readField(current.ped, 0x530, action) ||
+      !readField(current.ped, 0x58c, vehicle) ||
+      !syncExitReady(exit.seat, GetTickCount64() - exit.finished,
+                    player == current.player && player == exit.player && current.net == exit.net &&
+                    (!vehicle || vehicle == exit.vehicle),
+                    (flags & 0x100) != 0, action))
+    return native;
+
+  // Let CLocalPlayer::Process select and send ordinary OnFootSync. Expiring
+  // the shared send cache also covers a payload identical to the last one.
+  const auto expired = expireOnFootCache(field<DWORD>(player, 0x128));
+  std::memcpy(static_cast<BYTE *>(player) + 0x128, &expired, sizeof expired);
+  cadlog::event(info, subsystem, exit.seat == ExitSeat::Driver
+      ? "Native OnFootSync armed after driver exit" : "Native OnFootSync armed after passenger exit");
+  return TRUE;
 }
 
 inline bool matches(std::uintptr_t address, std::initializer_list<BYTE> signature) {
@@ -116,20 +178,31 @@ inline void *__fastcall next(void *task, void *, void *ped) {
 
 inline bool __fastcall setOut(void *task, void *, void *ped) {
   const auto *vehicle = field<const void *>(task, 0x8);
-  if (!is407(vehicle) || field<const void *>(vehicle, 0x460) == ped)
+  if (!is407(vehicle) || !ped)
     return originalSetOut(task, ped);
+  const bool driver = field<const void *>(vehicle, 0x460) == ped;
   const int seat = passengerIndex(vehicle, ped);
   const int door = field<int>(task, 0xc);
   const auto max = field<BYTE>(vehicle, 0x488);
+  const bool wasInVehicle = (field<DWORD>(ped, 0x46c) & 0x100) &&
+                            field<const void *>(ped, 0x58c) == vehicle;
+  auto exit = wasInVehicle ? localExit(ped, vehicle, classifyExit(driver, seat, max)) : LocalExit{};
+  if (driver && !exit.ped)
+    return originalSetOut(task, ped);
   logExit("SetPedOut (actual door)", vehicle, seat, door,
-          seat >= 0 && seat < max && passengerIndexForDoor(door) == seat);
+          driver ? door == 10 : seat >= 0 && seat < max && passengerIndexForDoor(door) == seat);
   ExitScope scope("CarSetPedOut::ProcessPed");
   const bool done = originalSetOut(task, ped);
   // The native task holds an entity reference that can be cleared during processing.
   const auto *remaining = field<const void *>(task, 0x8);
   if (done) {
     const bool inVehicle = (field<DWORD>(ped, 0x46c) & 0x100) != 0;
-    const bool released = remaining != vehicle || passengerIndex(remaining, ped) == -1;
+    const bool released = remaining != vehicle || (driver ?
+        field<const void *>(remaining, 0x460) != ped : passengerIndex(remaining, ped) == -1);
+    if (exit.ped && released && !inVehicle) {
+      exit.finished = GetTickCount64();
+      pendingExit = exit;
+    }
     char message[112];
     std::snprintf(message, sizeof message,
                   "Exit finished passenger=%d door=%d seat_released=%d in_vehicle=%d",
@@ -253,8 +326,20 @@ inline bool installWhenReady() {
               "LeaveCar::CreateFirstSubTask diagnostics", first, originalFirst);
   installHook(0x6419f0, {0x51,0x53,0x56,0x8b,0xf1,0x8b,0x4e,0x08,0x8b,0x01},
               "LeaveCar::CreateNextSubTask diagnostics", next, originalNext);
-  installHook(0x647d10, {0x64,0xa1,0,0,0,0,0x6a,0xff,0x68,0x16,0x28,0x84,0},
-              "CarSetPedOut::ProcessPed diagnostics", setOut, originalSetOut);
+  const bool exitHook = installHook(0x647d10, {0x64,0xa1,0,0,0,0,0x6a,0xff,0x68,0x16,0x28,0x84,0},
+                                    "CarSetPedOut::ProcessPed", setOut, originalSetOut);
+  if (exitHook &&
+      matches(0x647fae, {0x89,0x9e,0x30,0x05,0,0}) &&
+      matches(sampBase + 0x7979, {0xe8,0x42,0xc8,0xff,0xff,0x85,0xc0,0x75,0x13}) &&
+      matches(sampBase + 0x7999, {0x89,0x86,0x33,0x01,0,0,0xe8,0x0c,0xd4,0xff,0xff}) &&
+      matches(sampBase + 0x4fdc, {0x2b,0x85,0x28,0x01,0,0,0x3d,0xf4,0x01,0,0,0x77,0x12}) &&
+      matches(sampBase + 0x500d, {0x89,0x85,0x28,0x01,0,0})) {
+    if (installHook(sampBase + 0x41c0, {0x66,0x8b,0x44,0x24,0x04,0x66,0x3b,0x41,0x3e},
+                    "Native OnFootSync transition", needsOnFoot, originalNeedsOnFoot))
+      syncBase = sampBase;
+  } else {
+    cadlog::event(warning, subsystem, "Native OnFootSync transition signature unavailable");
+  }
   return true;
 }
 }

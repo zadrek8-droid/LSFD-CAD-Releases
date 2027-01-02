@@ -1,3 +1,7 @@
+## LSFD CAD V1.10.3
+
+- Prioriza el primer OnFootSync nativo despu?s de salir del Firetruck 407 desde el asiento del conductor o de pasajero. A?ade diagn?stico de la transici?n. [Notas](docs/release-v1.10.3.md).
+
 ## LSFD CAD V1.10.1
 
 - Unifica la sincronizaci?n de WaterFX manual y del gamemode. Conserva la sesi?n al recrearse la manguera y publica desde el equipamiento confirmado.
