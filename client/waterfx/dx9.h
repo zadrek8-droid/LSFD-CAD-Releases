@@ -109,15 +109,17 @@ struct GPU {
   }
   void flush(IDirect3DDevice9 *d,IDirect3DTexture9 *tex){
     if(batch.empty())return;
-    void *dst;
-    UINT bytes=UINT(batch.size()*sizeof(Vertex));
-    ++submissions;
-    if(batch.size()>capacity)check(D3DERR_INVALIDCALL);
-    else if(check(vb->Lock(0,bytes,&dst,D3DLOCK_DISCARD))){
-      memcpy(dst,batch.data(),bytes);
-      if(check(vb->Unlock()) && check(d->SetTexture(0,tex)) &&
-          check(d->SetStreamSource(0,vb,0,sizeof(Vertex))) &&
-          check(d->DrawPrimitive(D3DPT_TRIANGLELIST,0,UINT(batch.size()/3))))++draws;
+    for(size_t offset=0;offset<batch.size();offset+=capacity){
+      void *dst=nullptr;
+      const UINT count=UINT(std::min<size_t>(capacity,batch.size()-offset));
+      const UINT bytes=count*sizeof(Vertex);
+      ++submissions;
+      if(check(vb->Lock(0,bytes,&dst,D3DLOCK_DISCARD))){
+        memcpy(dst,batch.data()+offset,bytes);
+        if(check(vb->Unlock()) && check(d->SetTexture(0,tex)) &&
+            check(d->SetStreamSource(0,vb,0,sizeof(Vertex))) &&
+            check(d->DrawPrimitive(D3DPT_TRIANGLELIST,0,count/3)))++draws;
+      }
     }
     batch.clear();
   }
@@ -125,7 +127,7 @@ struct GPU {
     int v=int(255*sat(value));
     return D3DCOLOR_ARGB(int(255*sat(alpha)),v*96/100,v*99/100,v);
   }
-  void stream(const Flow &flow,Point eye,const Settings &s){
+  void stream(const Flow &flow,Point eye,const Settings &s,bool remote=false){
     Vertex prev[13]{},row[13]{};
     const int sides=6+2*s.quality;
     const Ring *before=nullptr;
@@ -140,7 +142,7 @@ struct GPU {
       Point axis=unit(r.v),up=unit(cross(axis,r.side)),side=cross(up,axis);
       float t=r.age/r.life;
       const auto toEye=unit(eye-r.p);
-      const float fade=sat((s.range+12-len(eye-r.p))*.2f);
+      const float fade=remote?1.f:sat((s.range+12-len(eye-r.p))*.2f);
       bool connected=before && before->id==r.id && len(before->p-r.p)<.62f;
       for(int j=0;j<=sides;j++){
         float a=tau*j/sides;
@@ -212,8 +214,10 @@ struct GPU {
            e{o+x*w+y*h,c,u+edge,v+edge};
     batch.insert(batch.end(),{a,b,e,a,e,d});
   }
+  struct StreamDraw {const Flow *flow=nullptr;const Settings *settings=nullptr;};
   void draw(IDirect3DDevice9 *d,const Flow &flow,const Frame &hand,const Settings &s,
-            const D3DMATRIX *worldView=nullptr,const D3DMATRIX *worldProjection=nullptr,bool fixtureModel=true){
+            const D3DMATRIX *worldView=nullptr,const D3DMATRIX *worldProjection=nullptr,bool fixtureModel=true,
+            const StreamDraw *group=nullptr,unsigned count=1){
     draws=submissions=0;drawError=S_OK;
     D3DMATRIX view{};
     if(worldView)view=*worldView;
@@ -224,7 +228,7 @@ struct GPU {
     Point right{view._11,view._21,view._31},up{view._12,view._22,view._32},
           look{view._13,view._23,view._33};
     Point eye=right*(-view._41)-up*view._42-look*view._43;
-    if(len(eye-hand.pos)>s.range+20 || !check(state->Capture()))return;
+    if((!group&&len(eye-hand.pos)>s.range+20) || !check(state->Capture()))return;
     struct Restore{GPU &g;~Restore(){g.check(g.state->Apply());}} restore{*this};
     DWORD ambient=0;
     if(FAILED(d->GetRenderState(D3DRS_FOGCOLOR,&ambient)))ambient=0xffffff;
@@ -269,8 +273,13 @@ struct GPU {
     }
     rs(D3DRS_ZWRITEENABLE,FALSE);rs(D3DRS_ALPHABLENDENABLE,TRUE);
     stage(D3DTSS_COLOROP,D3DTOP_SELECTARG2);stage(D3DTSS_ALPHAOP,D3DTOP_SELECTARG2);
-    if(!debug||coreVisible){stream(flow,eye,s);flush(d,nullptr);}
-    if(debug && markers){
+    const StreamDraw local{&flow,&s};
+    if(!group)group=&local;
+    if(!debug||coreVisible){
+      for(unsigned i=0;i<count;++i)stream(*group[i].flow,eye,*group[i].settings,group!=&local);
+      flush(d,nullptr);
+    }
+    if(debug && markers && count==1){
       rs(D3DRS_ALPHABLENDENABLE,FALSE);
       const auto pose=emitter(hand);
       const auto origin=pose.origin,tip=origin+pose.axis*.65f;
@@ -289,7 +298,10 @@ struct GPU {
         rs(D3DRS_ALPHABLENDENABLE,FALSE);
         stage(D3DTSS_COLOROP,D3DTOP_SELECTARG2);stage(D3DTSS_ALPHAOP,D3DTOP_SELECTARG2);
       }
-      for(auto &p:flow.pool)if(p.kind==layer && dot(p.p-eye,look)>-.3f && len(p.p-eye)<s.range+12){
+      for(unsigned i=0;i<count;++i){
+        const auto &s=*group[i].settings;
+        for(auto &p:group[i].flow->pool)if(p.kind==layer && dot(p.p-eye,look)>-.3f &&
+           (group!=&local||len(p.p-eye)<s.range+12)){
         if(debug&&opaque){
           float radius=std::clamp(p.r,.015f,.045f);
           DWORD color=p.kind==Mist?0xff89bbff:0xfffcbb53;
@@ -297,8 +309,9 @@ struct GPU {
             {p.p+right*radius,color,0,0},{p.p+up*radius,color,0,0}});
         }else{
           float fade=p.reach>0?sat(5*(1-p.travel/p.reach)):1;
-          sprite(p,right,up,s.opacity*fade*sat((s.range+12-len(p.p-eye))*.2f));
+          sprite(p,right,up,s.opacity*fade*(group==&local?sat((s.range+12-len(p.p-eye))*.2f):1.f));
         }
+      }
       }
       flush(d,debug&&opaque?nullptr:atlas[layer]);
     }

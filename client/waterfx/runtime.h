@@ -26,10 +26,10 @@ inline float hudAlpha(ULONGLONG now,ULONGLONG start,ULONGLONG last,float initial
   const float eased=t*t*(3-2*t);
   return now<fadeStart?mix(initial,1,eased):eased;
 }
-inline Point aimDirection(Point forward){
+inline Point aimDirection(Point forward,float yawDegrees,float pitchDegrees){
   const Point right=unit(cross(forward,std::abs(forward.z)>.999f?Point{0,1,0}:Point{0,0,1}));
   const Point up=cross(right,forward);
-  const float yaw=aimYaw*tau/360,pitch=aimPitch*tau/360;
+  const float yaw=yawDegrees*tau/360,pitch=pitchDegrees*tau/360;
   return unit((forward*std::cos(yaw)+right*std::sin(yaw))*std::cos(pitch)+up*std::sin(pitch));
 }
 inline bool equipped=false,firing=false,worldReady=false,loaded=false;
@@ -38,9 +38,7 @@ inline bool automaticEquip=false;
 inline std::atomic_int wheel{0};
 inline std::atomic_bool narrow{false};
 inline BYTE *pedOwner=nullptr,*clumpOwner=nullptr,*assoc=nullptr,*sessionOwner=nullptr;
-inline ULONGLONG nextAnim=0;
 inline LONGLONG lastDraw=0;
-inline void *hoseHierarchy=nullptr;
 inline unsigned hoseAssociations=0,animationStarts=0,movementTransitions=0;
 inline float poseTime=0,poseSpeed=0,poseBlend=0;
 inline bool moving=false;
@@ -63,6 +61,13 @@ inline void status(const char *value){
   }
 }
 template<class T> T &field(BYTE *base,int n){return *reinterpret_cast<T*>(base+n);}
+}
+#include "pose.h"
+#include "sync.h"
+inline void waterfxReceive(const S &op,const J &message){waterfx::sync::receive(op,message);}
+namespace waterfx {
+inline PoseOwner localPose;
+inline bool animationHook=false;
 inline Attachment attachment=defaultMount;
 inline NozzleAsset customNozzle,vanillaNozzle;
 inline bool attachmentDiagnostics=false,showOutlet=false,boneValid=false;
@@ -156,6 +161,10 @@ inline void readSettings(){
       [](const ConfigJson &data){attachment=decodeMount(data);});
   load("waterfx.json",[](const ConfigJson &data){
     decodeStudio(data,settings,aimSensitivity,lockSettings,soundSettings);
+    sync::enabled=data.value("multiplayerSync",true);
+    sync::show=data.value("remoteWaterFX",true);
+    sync::volume=std::clamp(data.value("remoteWaterVolume",70),0,100);
+    sync::distance=bounded(data.value("remoteRenderDistance",80.f),20,120);
     serverHose::enabled=data.value("automaticServerHoseReplacement",true);
   });
   if(!configPath().empty())
@@ -165,6 +174,10 @@ inline void readSettings(){
 }
 inline void saveSettings(){
   auto data=studioJson(settings,aimSensitivity,lockSettings,soundSettings);
+  data["multiplayerSync"]=sync::enabled;
+  data["remoteWaterFX"]=sync::show;
+  data["remoteWaterVolume"]=sync::volume;
+  data["remoteRenderDistance"]=sync::distance;
   data["automaticServerHoseReplacement"]=serverHose::enabled;
   saveLocal("waterfx.json",data,"Saved waterfx.json");
 }
@@ -189,6 +202,12 @@ inline void studio(){
   if(I::Checkbox("Automatic Server Hose Replacement",&serverHose::enabled))saveSettings();
   I::SameLine();
   I::TextUnformatted(serverHose::enabled?"Enabled":"Disabled");
+  if(I::Checkbox("Multiplayer Sync",&sync::enabled))saveSettings();
+  if(I::Checkbox("Remote WaterFX",&sync::show))saveSettings();
+  I::SliderInt("Remote Water Volume",&sync::volume,0,100,"%d%%");
+  if(I::IsItemDeactivatedAfterEdit())saveSettings();
+  I::SliderFloat("Remote Render Distance",&sync::distance,20,120,"%.0f m");
+  if(I::IsItemDeactivatedAfterEdit())saveSettings();
   I::TextWrapped("/waterfx   |   LMB: spray   |   Left Alt + mouse: aim   |   Alt + wheel: spread   |   Alt + MMB: straight");
   if(I::CollapsingHeader("Attachment Settings")){
     I::TextWrapped("Equip /waterfx and move the CAD window aside to preview the right-hand mount.");
@@ -240,6 +259,19 @@ inline void studio(){
     I::Text("Last render error: %08lX",(unsigned long)gpu.lastError);
     I::Text("Animation %s | Spray %s",assoc?"active":"pending",flow.active?"on":"off");
   }
+  const auto remoteEquipped=std::count_if(sync::peers.begin(),sync::peers.end(),[](const auto &entry){
+    return entry.second.equipped&&!entry.second.retired;
+  });
+  const auto cues=readRemoteSound();
+  const auto audio=std::count_if(cues.begin(),cues.end(),[](const auto &entry){
+    return entry.cue.active&&GetTickCount64()-entry.cue.time<=750;
+  });
+  I::Text("MFC WaterFX Sync: %s | Local: %s / %s",!sync::enabled?"disabled":
+    !online?"offline":!sync::supported?"unsupported":sync::session.empty()?"joining":"online",
+    equipped?"equipped":"off",firing?"flow":"closed");
+  I::Text("Remote equipped %u | streams %u | audio %u",unsigned(remoteEquipped),sync::activeStreams,unsigned(audio));
+  I::Text("Updates sent %u / received %u | Animation override %s",sync::sent,sync::received,
+    !animationHook?"unavailable":automaticEquip&&assoc?"active":"ready");
   attachmentPanel();
   I::PopID();
 }
@@ -291,6 +323,12 @@ inline void updateFlowInput(bool allowed){
 }
 inline void beforeReset(){
   gpu.releaseDeviceObjects();
+  for(auto &[id,peer]:sync::peers){
+    peer.particles.reset();
+    peer.rendered=0;
+  }
+  sync::activeStreams=0;
+  publishRemoteSound({});
   cancelInput();
   lastDraw=0;
   flow.clear();
@@ -299,7 +337,7 @@ inline void beforeReset(){
   deviceLost=true;recoveryAttempted=false;
 }
 inline void afterReset(HRESULT hr){
-  if(!equipped)return;
+  if(!equipped&&sync::peers.empty())return;
   if(FAILED(hr)){
     cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 Reset failed: "+std::to_string(hr));
     return;
@@ -395,25 +433,9 @@ inline bool registered(SampFocus &f){
   return get(input,"waterfx")==command;
 }
 inline BYTE *findPed(){return reinterpret_cast<BYTE*(__cdecl*)(int)>(0x56E210)(0);}
-inline bool scanHosePose(){
-  hoseAssociations=0;
-  bool owns=false;
-  if(!clumpOwner||!hoseHierarchy)return false;
-  auto *item=rw<BYTE*>(0x4D15E0,clumpOwner);
-  for(unsigned i=0;item&&i<128;i++,item=rw<BYTE*>(0x4D6AB0,item)){
-    if(field<void*>(item,0x14)!=hoseHierarchy)continue;
-    ++hoseAssociations;
-    owns|=item==assoc;
-  }
-  return owns;
-}
 inline void stop(){
-  if(assoc&&pedOwner&&findPed()==pedOwner&&field<BYTE*>(pedOwner,0x18)==clumpOwner&&scanHosePose()){
-    field<unsigned short>(assoc,0x2E)|=4; // Delete after our blend reaches zero.
-    field<float>(assoc,0x1C)=-6.f;
-  }
+  releasePose(localPose,findPed());
   if(equipped)cadlog::event(cadlog::Level::Info,"WaterFX","Animation state UNEQUIPPED");
-  hoseHierarchy=nullptr;
   hoseAssociations=0;
   poseTime=poseSpeed=poseBlend=0;
   moving=false;
@@ -422,7 +444,7 @@ inline void stop(){
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
   aimYaw=aimPitch=targetYaw=targetPitch=0;aiming=false;hudStart=hudLast=0;
   cancelInput();
-  equipped=automaticEquip=false;nextAnim=lastDraw=0;
+  equipped=automaticEquip=false;lastDraw=0;
   flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
   boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
 }
@@ -439,45 +461,71 @@ inline void maintainAnim(ULONGLONG now){
     if(attachmentDiagnostics)
       cadlog::event(cadlog::Level::Info,"WaterFX",animationState());
   }
-  if(scanHosePose()){
-    poseTime=field<float>(assoc,0x20);
-    poseSpeed=field<float>(assoc,0x24);
-    poseBlend=field<float>(assoc,0x18);
-    return;
-  }
-  if(assoc){
-    assoc=nullptr;
-    poseTime=poseSpeed=poseBlend=0;
-    nextAnim=now+750;
-    if(attachmentDiagnostics)
-      cadlog::event(cadlog::Level::Warning,"WaterFX","Game removed owned hose association");
-  }
-  if(now<nextAnim||hoseAssociations)return;
-  nextAnim=now+750;
-  auto *block=rw<BYTE*>(0x4D3940,"CHAINSAW");
-  if(!block)return;
-  if(!block[0x10]){
-    const int idx=rw<int>(0x4D3990,"CHAINSAW");
-    if(idx>=0&&idx<180)rw<void>(0x4087E0,25575+idx,0);
-    return;
-  }
-  hoseHierarchy=rw<void*>(0x4D42F0,"csaw_part",block);
-  if(!hoseHierarchy||scanHosePose()||hoseAssociations)return;
-
-  // Read the stock pose at t=0. Only the tracks present in this partial
-  // association are blended, so the base locomotion still drives the legs.
-  assoc=rw<BYTE*>(0x4D4330,clumpOwner,hoseHierarchy,0x11);
-  if(!assoc)return;
-  using SetTime=void(__thiscall*)(BYTE*,float);
-  reinterpret_cast<SetTime>(0x4CEA80)(assoc,0.f);
-  field<float>(assoc,0x24)=0.f;
-  field<float>(assoc,0x28)=0.f;
-  field<float>(assoc,0x18)=0.f;
-  field<float>(assoc,0x1C)=6.5f;
-  ++animationStarts;
-  hoseAssociations=1;
-  if(animationStarts==1||attachmentDiagnostics)
+  const bool started=maintainPose(localPose,now,automaticEquip&&animationHook&&serverHose::currentEntity(),hoseAssociations);
+  assoc=localPose.association;
+  poseTime=assoc?field<float>(assoc,0x20):0;
+  poseSpeed=assoc?field<float>(assoc,0x24):0;
+  poseBlend=assoc?field<float>(assoc,0x18):0;
+  if(started&&++animationStarts==1)
     cadlog::event(cadlog::Level::Info,"WaterFX","Persistent csaw_part pose attached");
+}
+inline Plane collide(Point from,Point to);
+inline bool readHand(BYTE *clump,Frame &bone);
+}
+#include "remote.h"
+namespace waterfx {
+inline void (__thiscall *performAnimation)(BYTE *,const char *,const char *,float,int,int,int,int,int);
+inline BOOL (__thiscall *deletePlayer)(BYTE *,unsigned short,int);
+inline BOOL __fastcall retirePlayer(BYTE *pool,void *,unsigned short id,int reason){
+  auto peer=sync::peers.find(id);
+  const bool tracked=pool==sync::players&&peer!=sync::peers.end();
+  if(tracked)sync::release(id,peer->second);
+  const BOOL removed=deletePlayer(pool,id,reason);
+  if(tracked&&removed)peer->second.retired=true;
+  return removed;
+}
+inline void __fastcall filterAnimation(BYTE *wrapper,void *,const char *name,const char *block,float delta,
+                                       int loop,int lockX,int lockY,int lockF,int time){
+  if(name&&block&&!_stricmp(name,"csaw_part")&&!_stricmp(block,"CHAINSAW")){
+    BYTE *ped=nullptr;
+    if(SampFocus::read(wrapper+0x2a4,ped)&&ped){
+      if(automaticEquip&&customNozzle.clump&&ped==pedOwner&&serverHose::currentEntity())return;
+      for(const auto &[id,peer]:sync::peers){
+        if(peer.wrapper==wrapper&&peer.pose.ped==ped&&peer.equipped&&remoteCurrent(id,peer))return;
+      }
+    }
+  }
+  performAnimation(wrapper,name,block,delta,loop,lockX,lockY,lockF,time);
+}
+inline void installAnimationOverride(BYTE *module){
+  if(animationHook)return;
+  static bool attempted=false;
+  if(attempted)return;
+  attempted=true;
+  auto *target=module+0xACE50; // DL-R1 CPed::PerformAnimation.
+  constexpr BYTE performPrefix[]={0x55,0x8b,0xe9,0x8b,0x85,0xa4,0x02,0x00,0x00};
+  if(!memcmp(target,performPrefix,sizeof performPrefix)&&
+     MH_CreateHook(target,reinterpret_cast<void*>(filterAnimation),
+     reinterpret_cast<void**>(&performAnimation))==MH_OK){
+    animationHook=MH_EnableHook(target)==MH_OK;
+    if(!animationHook)MH_RemoveHook(target);
+  }
+  cadlog::event(animationHook?cadlog::Level::Info:cadlog::Level::Warning,"WaterFX",
+    animationHook?"Scoped csaw_part override installed":"Scoped csaw_part override unavailable");
+  target=module+0x13F40; // DL-R1 CPlayerPool::Delete, not the stream-out callback.
+  constexpr BYTE deletePrefix[]={0x66,0x8b,0x44,0x24,0x04,0x66,0x3d,0xec,0x03};
+  bool rosterHook=false;
+  if(!memcmp(target,deletePrefix,sizeof deletePrefix)&&
+     MH_CreateHook(target,reinterpret_cast<void*>(retirePlayer),reinterpret_cast<void**>(&deletePlayer))==MH_OK){
+    rosterHook=MH_EnableHook(target)==MH_OK;
+    if(!rosterHook)MH_RemoveHook(target);
+  }
+  if(!rosterHook)cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","Player deletion observer unavailable");
+}
+inline void publishLocal(BYTE *module,BYTE *session){
+  const bool active=equipped&&(!automaticEquip||serverHose::currentEntity());
+  sync::tick(module,session,active,automaticEquip,active&&firing,flowLock.locked,
+             aimYaw,aimPitch,settings,attachment);
 }
 inline void update(){
   if(testing||!worldReady||!gameInputHookReady)return;
@@ -496,8 +544,10 @@ inline void update(){
     nextRegistration=0;toggle=false;
     serverHose::reset();
     if(equipped)stop();
+    publishLocal(nullptr,nullptr);
     return;
   }
+  installAnimationOverride(f.base);
   BYTE *ped=findPed();
   BYTE *clump=ped?field<BYTE*>(ped,0x18):nullptr;
   const bool valid=clump && field<float>(ped,0x540)>0 && !(ped[0x46D]&1) &&
@@ -508,15 +558,26 @@ inline void update(){
   if(equipped && (!valid || session!=sessionOwner || ped!=pedOwner ||
      clump!=clumpOwner || (automaticEquip&&!autoAvailable)))stop();
   const bool manual=toggle.exchange(false);
-  if(manual&&equipped&&!automaticEquip){stop();return;}
+  const bool manualOff=manual&&equipped&&!automaticEquip;
+  if(manualOff)stop();
   if(manual&&automaticEquip)stop();
-  if(!valid||(!equipped&&!manual&&!autoAvailable))return;
-  if(!equipped){
+  if(valid&&!manualOff&&!equipped&&(manual||autoAvailable)){
     pedOwner=ped;clumpOwner=clump;sessionOwner=session;equipped=true;
+    localPose={ped,clump};
     automaticEquip=!manual;
     animationStarts=movementTransitions=0;
     if(automaticEquip)serverHose::log("Activation armed; waiting for model and render callbacks");
     else cadlog::event(cadlog::Level::Info,"WaterFX","Test nozzle equipped");
+  }
+  const auto now=GetTickCount64();
+  publishLocal(f.base,session);
+  updateRemote(now);
+  const bool remoteReady=std::any_of(sync::peers.begin(),sync::peers.end(),[](const auto &entry){
+    return entry.second.pose.ped!=nullptr;
+  });
+  if(!equipped&&!remoteReady){
+    if(gpu.level>=0)gpu.reset();
+    return;
   }
   static ULONGLONG nextGpuRetry=0;
   const bool ready=deviceReady();
@@ -530,6 +591,7 @@ inline void update(){
       gpu.reset();
     }else nextGpuRetry=0;
   }
+  if(!equipped)return;
   if(automaticEquip&&serverHose::armedAt&&GetTickCount64()-serverHose::armedAt>2500)
     serverHose::activation(!customNozzle.clump?"nozzle model or local ped render unavailable":
       !customNozzle.submissions?"nozzle never submitted":
@@ -549,6 +611,7 @@ inline void update(){
     hudLast=now;
     settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
   }
+  publishLocal(f.base,session);
   attachmentMarkers();
   hud();
 }
@@ -563,8 +626,8 @@ inline Plane collide(Point from,Point to){
   }
   return {};
 }
-inline bool readHand(Frame &bone){
-  auto *hierarchy=rw<void*>(0x734A40,clumpOwner);
+inline bool readHand(BYTE *clump,Frame &bone){
+  auto *hierarchy=rw<void*>(0x734A40,clump);
   if(!hierarchy)return false;
   const int index=rw<int>(0x7C51A0,hierarchy,24);
   auto *matrices=rw<Frame*>(0x7C5120,hierarchy);
@@ -584,6 +647,7 @@ inline bool projectMarker(Point point,ImVec2 &out){
 inline void (__thiscall *renderPed)(BYTE *);
 inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   renderPed(ped);
+  if(ped!=pedOwner)submitRemote(ped);
   if(!equipped||ped!=pedOwner||field<BYTE*>(ped,0x18)!=clumpOwner||
      !(field<float>(ped,0x540)>0)||(ped[0x46D]&1))return;
   if(automaticEquip){
@@ -593,7 +657,7 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   if(!automaticEquip)lastModelPass=GetTickCount64();
   const int test=!automaticEquip&&attachmentDiagnostics?attachmentTest:3;
   Frame bone{};
-  boneValid=readHand(bone);
+  boneValid=readHand(clumpOwner,bone);
   renderedHandValid=boneValid;
   if(boneValid)renderedHand=bone;
   if(test!=1&&!boneValid)return;
@@ -634,25 +698,14 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
 inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
-  if(!equipped||!device||!deviceReady()||gpu.level<0||
-     (automaticEquip&&(!serverHose::enabled||!serverHose::current(serverHose::selected))))return;
-  // Post-processing may redirect the main scene to a color surface before EndScene.
-  // Accept it only when this pass also rendered the local hand.
-  const bool currentHand=renderedHandValid && GetTickCount64()-lastModelPass<100;
+  if(!device||gpu.level<0||!deviceReady())return;
+  const auto nowMs=GetTickCount64();
+  const bool currentHand=renderedHandValid&&nowMs-lastModelPass<100;
   renderedHandValid=false;
-  if(!currentHand && !backbuffer(device)){status("Skipping auxiliary world pass");return;}
-  if(findPed()!=pedOwner||
-     !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
-     field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;
-  Frame bone{};
-  if(currentHand)bone=renderedHand;
-  else if(!readHand(bone)){status("Right hand matrix unavailable");return;}
-  Frame hand=attachment.apply(bone);
-  Pose pose=gpu.emitter(hand);
-  LARGE_INTEGER now,freq;
-  QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
-  float dt=lastDraw?float(now.QuadPart-lastDraw)/float(freq.QuadPart):.016f;
-  lastDraw=now.QuadPart;
+  const bool remoteHand=std::any_of(sync::peers.begin(),sync::peers.end(),[nowMs](const auto &entry){
+    return entry.second.rendered&&nowMs-entry.second.rendered<100;
+  });
+  if(!currentHand&&!remoteHand&&!backbuffer(device)){status("Skipping auxiliary world pass");return;}
   D3DMATRIX v{};
   D3DMATRIX projection{};
   using ReadTransform=void(__cdecl*)(unsigned,void*);
@@ -662,6 +715,20 @@ inline void __cdecl world(){
   if(!(len({v._13,v._23,v._33})>.5f) || !(std::abs(projection._11)>.001f)){
     status("Invalid RenderWare camera matrices");return;
   }
+  drawRemote(v,projection);
+  if(!equipped||(automaticEquip&&(!serverHose::enabled||!serverHose::currentEntity())))return;
+  if(findPed()!=pedOwner||
+     !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
+     field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;
+  Frame bone{};
+  if(currentHand)bone=renderedHand;
+  else if(!readHand(clumpOwner,bone)){status("Right hand matrix unavailable");return;}
+  Frame hand=attachment.apply(bone);
+  Pose pose=gpu.emitter(hand);
+  LARGE_INTEGER now,freq;
+  QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
+  float dt=lastDraw?float(now.QuadPart-lastDraw)/float(freq.QuadPart):.016f;
+  lastDraw=now.QuadPart;
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
   updateFlowInput(controls());
@@ -670,7 +737,7 @@ inline void __cdecl world(){
     aimYaw=mix(aimYaw,targetYaw,blend);
     aimPitch=mix(aimPitch,targetPitch,blend);
   }
-  pose.axis=aimDirection(pose.axis);
+  pose.axis=aimDirection(pose.axis,aimYaw,aimPitch);
   flow.tick(settings,pose,firing,dt,lod,collide);
   if(flow.active && lod>0 && soundSettings.enabled){
     const Point right{v._11,v._21,v._31},up{v._12,v._22,v._32},forward{v._13,v._23,v._33};
@@ -706,6 +773,21 @@ inline void __fastcall renderObjectWithReplacement(BYTE *object,void *){
       serverHose::activation("nozzle rendered and original suppressed");
     }
     return;
+  }
+  if(sync::show&&serverHose::enabled&&!deviceLost){
+    for(auto &[id,peer]:sync::peers){
+      if(object!=peer.hidden||!peer.rendered||GetTickCount64()-peer.rendered>=150||
+         !remoteCurrent(id,peer))continue;
+      serverHose::Pools pools{peer.wrapper};
+      BYTE *all=nullptr;
+      if(peer.originalSlot>=10&&(!SampFocus::read(sync::net+0x3de,all)||!all||
+         !SampFocus::read(all+0x14,pools.objects)||!pools.objects))continue;
+      serverHose::Mount mount;
+      const auto signature=serverHose::learned.find(sync::scope);
+      if(signature!=serverHose::learned.end()&&
+         serverHose::readMount(pools,peer.pose.ped,peer.originalSlot,mount)&&mount.entity==object&&
+         mount.linked&&mount.profile()==*signature)return;
+    }
   }
   renderObject(object);
 }

@@ -425,6 +425,7 @@ void runAudio() {
     installed = voices;
   }
   waterfx::WaterLoop<Bass> water(api);
+  std::map<S,std::unique_ptr<waterfx::WaterLoop<Bass>>> remoteWater;
   const auto waterPath=base.parent_path()/"WaterFX"/"water-flow.wav";
   ULONGLONG nextWaterError=0;
   DWORD motors[2]{},clickFx=0,speakerFx=0; float levels[2]{};
@@ -468,12 +469,28 @@ void runAudio() {
   while (!radioExit) {
     Sleep(12);
     const auto cue=waterfx::readSound();
-    water.tick(waterPath.c_str(),cue,GetTickCount64(),[&](int error){
+    const auto waterError=[&](int error){
       if(GetTickCount64()<nextWaterError)return;
       nextWaterError=GetTickCount64()+5000;
       cadlog::event(cadlog::Level::Warning,"WaterFX","Audio "+waterPath.u8string()+
         ": BASS "+std::to_string(error));
-    });
+    };
+    const auto waterNow=GetTickCount64();
+    water.tick(waterPath.c_str(),cue,waterNow,waterError);
+    const auto remoteCues=waterfx::readRemoteSound();
+    for(auto it=remoteWater.begin();it!=remoteWater.end();){
+      const auto found=std::find_if(remoteCues.begin(),remoteCues.end(),[&](const auto &entry){
+        return entry.session==it->first&&entry.cue.active&&waterNow-entry.cue.time<=750;
+      });
+      if(found==remoteCues.end())it=remoteWater.erase(it);
+      else ++it;
+    }
+    for(const auto &entry:remoteCues){
+      if(!entry.cue.active||waterNow-entry.cue.time>750)continue;
+      auto &source=remoteWater[entry.session];
+      if(!source)source=std::make_unique<waterfx::WaterLoop<Bass>>(api);
+      source->tick(waterPath.c_str(),entry.cue,waterNow,waterError);
+    }
     for(int i=0;i<2;++i){
       float target=i?hydraulicGain.load():pumpGain.load();
       levels[i]+=(target-levels[i])*.12f;

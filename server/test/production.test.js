@@ -158,6 +158,65 @@ test("production auth, one Dispatcher, two observers, resync and persistence", {
      ["status",{}],["mdtAck",{}],["iriRadio",{}],["radioStatus",{}],["apparatus",{}]]) {
     assert.equal((await observer.send(op,payload,"error")).payload.message,"Observer access is read only");
   }
+  const hoseA = client(url, {}, t);
+  const hoseB = client(url, {}, t);
+  const lateHose = client(url, {}, t);
+  for (const hose of [hoseA, hoseB, lateHose]) {
+    assert.equal((await hose.next("session")).payload.waterfxVersion, 1);
+    assert.equal(hose.http(), 101);
+    await hose.next("snapshot");
+  }
+  const water = (peer, action, data, event) =>
+    peer.send("waterfx.sync", {action, ...data}, "waterfx." + event);
+  const waterJoin = (peer, player, scope = "waterfx-fixture.example:7777") =>
+    water(peer, "join", {scope, player}, "snapshot");
+  const a = (await waterJoin(hoseA, 21)).payload;
+  const b = (await waterJoin(hoseB, 22)).payload;
+  assert.notEqual(a.session, b.session);
+  assert.deepEqual(a.states, []);
+  const waterState = (peer, sequence, patch = {}) => peer.fire("waterfx.sync", {
+    action: "state", sequence, equipped: true, mode: "manual", flow: false,
+    continuous: false, yaw: 0, pitch: 0, spread: 2, speed: 23,
+    mount: {position:[0, .1, -.06], rotation:[0, -11, -30], scale:1.3},
+    ...patch,
+  });
+  waterState(hoseA, 1);
+  waterState(hoseB, 1, {mode:"gamemode"});
+  assert.equal((await hoseB.next("waterfx.state")).payload.session, a.session);
+  assert.equal((await hoseA.next("waterfx.state")).payload.session, b.session);
+  waterState(hoseA, 2, {flow:true, continuous:true, yaw:20, pitch:-12, spread:41, speed:28});
+  const aimed = (await hoseB.next("waterfx.state")).payload;
+  assert.deepEqual([aimed.flow, aimed.continuous, aimed.yaw, aimed.pitch, aimed.spread, aimed.speed],
+    [true, true, 20, -12, 41, 28]);
+  waterState(hoseB, 2, {mode:"gamemode", flow:true});
+  assert.equal((await hoseA.next("waterfx.state")).payload.flow, true);
+  waterState(hoseA, 1);
+  const lateStates = (await waterJoin(lateHose, 23)).payload.states;
+  assert.equal(lateStates.length, 2);
+  assert.equal(lateStates.find(state => state.player === 21).sequence, 2);
+  assert.equal(lateStates.find(state => state.player === 22).flow, true);
+  waterState(hoseA, 3);
+  assert.equal((await hoseB.next("waterfx.state")).payload.sequence, 3);
+  assert.equal((await lateHose.next("waterfx.state")).payload.flow, false);
+  waterState(hoseB, 3, {mode:"gamemode", equipped:false});
+  assert.equal((await hoseA.next("waterfx.state")).payload.equipped, false);
+  const busy = await water(lateHose, "join", {scope:"waterfx-fixture.example:7777", player:21}, "error");
+  assert.equal(busy.payload.code, "slot_busy");
+  const invalid = waterState(hoseA, 4, {yaw:90});
+  assert.equal((await hoseA.next("waterfx.error",invalid)).payload.code, "invalid");
+  hoseA.close();
+  assert.equal((await hoseB.next("waterfx.remove")).payload.session, a.session);
+  const replacement = (await waterJoin(lateHose, 21)).payload;
+  assert.notEqual(replacement.session, a.session);
+  assert.deepEqual(replacement.states, []);
+  waterState(lateHose, 1, {flow:true});
+  assert.equal((await hoseB.next("waterfx.state")).payload.session, replacement.session);
+  assert.deepEqual((await waterJoin(lateHose, 21, "other-fixture.example:7777")).payload.states, []);
+  assert.equal((await hoseB.next("waterfx.remove")).payload.session, replacement.session);
+  assert.equal(observer.has("waterfx.state"), false);
+  hoseB.close();
+  lateHose.close();
+
   const sync = (peer,op,event,data={}) =>
     peer.send("apparatus.sync",{v:1,profile:"tiller-544-v131",vehicle:87,op,...data},"apparatus."+event);
   const scope = "fixture.example:7777";

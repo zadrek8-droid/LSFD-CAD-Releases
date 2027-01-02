@@ -140,6 +140,17 @@ S sendOp(S op, J payload = J::object(), int version = -1) {
 }
 bool push(J m) {
   std::lock_guard lock(gate);
+  if (m["event"] == "waterfx.state" || m["event"] == "waterfx.remove") {
+    const auto &player=m["payload"]["player"];
+    for (auto it=incoming.rbegin(); it!=incoming.rend(); ++it) {
+      if ((*it)["event"] == "waterfx.snapshot") break;
+      if (((*it)["event"] == "waterfx.state" || (*it)["event"] == "waterfx.remove") &&
+          (*it)["payload"]["player"] == player) {
+        *it=std::move(m);
+        return true;
+      }
+    }
+  }
   if (incoming.size() >= 256)
     return false;
   incoming.push_back(std::move(m));

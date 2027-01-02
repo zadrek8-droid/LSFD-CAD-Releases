@@ -196,6 +196,7 @@ void setup() {
   c[ImGuiCol_TableRowBgAlt] = {.17, .28, .39, .23};
 }
 J sarpStatus;
+void waterfxReceive(const S&,const J&);
 void apparatusReceive(const S&,const J&);
 void mdtReceive(const S &op, const J &message);
 void mdtDispatch(const J &call, bool hasCadAlert);
@@ -210,6 +211,8 @@ void receive() {
   for (auto &m : q) {
     S op = m.at("event");
     auto &p = m["payload"];
+    waterfxReceive(op,m);
+    if(op.rfind("waterfx.",0)==0) continue;
     apparatusReceive(op,m);
     if(op.rfind("apparatus.",0)==0) continue;
     mdtReceive(op, m);

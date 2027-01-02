@@ -27,6 +27,7 @@ const publicSnapshot = {
 };
 const publicEvents = new Set(["session","snapshot","clock","ack","error",
   "apparatus.snapshot","apparatus.state","apparatus.reset","apparatus.error",
+  "waterfx.snapshot","waterfx.state","waterfx.remove","waterfx.error",
   "apparatus.acquired","apparatus.renewed","apparatus.updated","apparatus.released","apparatus.drive"]);
 const maxObservers = 128;
 let observers = 0, upgradeTokens = 32, lastUpgrade = performance.now();
@@ -181,10 +182,12 @@ const radioDedupMs = 30000;
 // Only trusted server lifecycle code may register a verified instance.
 const apparatus = require("./apparatus").service(send);
 const apparatusSync = require("./apparatus-sync").service(send,undefined,log);
+const waterfx = require("./waterfx").service(send);
 let nextPhysics = performance.now()+50;
 setInterval(()=>{
   const now=performance.now();
   apparatusSync.tick();
+  waterfx.tick();
   nextPhysics=Math.max(nextPhysics,now-200);
   while(nextPhysics<=now){ apparatus.tick(now); nextPhysics+=50; }
 },50).unref();
@@ -226,6 +229,7 @@ wss.on("connection", (c,req,publicObserver) => {
   const mdtUnit = () => c.cadAuthenticated && network.mdtUnit?.(req.headers.authorization) || "";
   const role = () =>
     send(c, "session", {
+      waterfxVersion: 1,
       apparatusVersion: c.cadAuthenticated ? 1 : 0,
       apparatusSyncVersion: c.cadAuthenticated || publicObserver ? 1 : 0,
       apparatusDriveVersion: c.cadAuthenticated || publicObserver ? 1 : 0,
@@ -250,18 +254,23 @@ wss.on("connection", (c,req,publicObserver) => {
     if (publicObserver) --observers;
     if (c.admin) audit(c, "logout");
   });
-  c.once("close",()=>{ apparatus.disconnect(c); apparatusSync.disconnect(c); });
+  c.once("close",()=>{ apparatus.disconnect(c); apparatusSync.disconnect(c); waterfx.disconnect(c); });
   c.on("message", (raw, binary) => {
     let rid = "",stage="protocolo";
     try {
       if (publicObserver) {
+        if (raw.length > 1024 || binary) return c.close(1008);
         const now = performance.now();
         syncTokens = Math.min(64,syncTokens+(now-syncTime)*.032);
         syncTime = now;
-        if (syncTokens < 1 || raw.length > 1024 || binary) return c.close(1008);
+        if (syncTokens < 1) return c.close(1008);
         --syncTokens;
         const {payload, event, requestId} = schema.parse(JSON.parse(raw));
         rid = requestId;
+        if (event === "waterfx.sync") {
+          ++syncTokens;
+          return waterfx.handle(c,payload,rid,raw.length);
+        }
         if (event === "resync") return snapshot();
         if (event === "apparatus.sync") return apparatusSync.handle(c,payload,rid);
         if (event === "hello") return send(c,"ack",{},rid);
@@ -270,6 +279,11 @@ wss.on("connection", (c,req,publicObserver) => {
       check(!binary, "Invalid frame");
       count = Math.min(count+1,181);
       const parsed = JSON.parse(raw);
+      if (parsed?.event === "waterfx.sync") {
+        const { payload, requestId } = schema.parse(parsed);
+        --count;
+        return waterfx.handle(c,payload,requestId,raw.length);
+      }
       if (parsed?.event === "apparatus.sync" && c.cadAuthenticated && raw.length<=1024) {
         --count;
         const now = performance.now();

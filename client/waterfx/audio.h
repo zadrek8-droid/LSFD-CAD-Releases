@@ -1,5 +1,7 @@
 #pragma once
 #include <algorithm>
+#include <array>
+#include <string>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +22,18 @@ inline void publishSound(SoundCue cue){
 inline SoundCue readSound(){
   std::lock_guard lock(soundMutex);
   return soundCue;
+}
+inline constexpr unsigned remoteVoices=6;
+struct RemoteCue {std::string session;SoundCue cue;};
+using RemoteCues=std::array<RemoteCue,remoteVoices>;
+inline RemoteCues remoteCues;
+inline void publishRemoteSound(RemoteCues cues){
+  std::lock_guard lock(soundMutex);
+  remoteCues=std::move(cues);
+}
+inline RemoteCues readRemoteSound(){
+  std::lock_guard lock(soundMutex);
+  return remoteCues;
 }
 struct SoundMix {float gain=0,pan=0;};
 inline SoundMix soundPosition(float distance,float right,float volume){

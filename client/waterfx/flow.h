@@ -96,7 +96,7 @@ struct Flow {
   float clock=0,carry=0,credit=0,opening=0,angle=2;
   Pose last{};
   bool active=false;
-  Flow(){pool.reserve(8192);rings.reserve(160);}
+  explicit Flow(unsigned particles=8192,unsigned impacts=160){pool.reserve(particles);rings.reserve(impacts); }
   float random(){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return float(rng>>8)*(1.f/16777216);}
   void clear(){pool.clear();rings.clear();active=false;opening=credit=carry=0;std::fill_n(probes,9,Plane{});}
   static bool through(const Plane& w,Point p){return w.valid && dot(p-w.pos,w.normal)<=0;}

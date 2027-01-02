@@ -1,3 +1,8 @@
+## LSFD CAD V1.9.0
+
+- Sincronización de WaterFX por MFC para los modos independiente e integrado, con snapshot y secuencias por sesión.
+- Postura persistente compartida, efectos remotos con calidad local y audio posicional por boquilla. [Notas](docs/release-v1.9.0.md).
+
 ## LSFD CAD V1.8.1
 
 - Agrupa recreaciones de la misma manguera y registra cinco segundos de diagnóstico por comando. [Notas](docs/release-v1.8.1.md).
