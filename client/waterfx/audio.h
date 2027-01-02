@@ -15,25 +15,32 @@ struct SoundCue {
 };
 inline std::mutex soundMutex;
 inline SoundCue soundCue;
+inline std::atomic_bool soundSilent{true},remoteSilent{true};
 inline void publishSound(SoundCue cue){
-  std::lock_guard lock(soundMutex);
+  if(!cue.active){soundSilent=true;return;}
+  std::unique_lock lock(soundMutex,std::try_to_lock);
+  if(!lock)return;
   soundCue=cue;
+  soundSilent=false;
 }
 inline SoundCue readSound(){
   std::lock_guard lock(soundMutex);
-  return soundCue;
+  return soundSilent?SoundCue{}:soundCue;
 }
 inline constexpr unsigned remoteVoices=6;
 struct RemoteCue {std::string session;SoundCue cue;};
 using RemoteCues=std::array<RemoteCue,remoteVoices>;
 inline RemoteCues remoteCues;
 inline void publishRemoteSound(RemoteCues cues){
-  std::lock_guard lock(soundMutex);
+  if(!cues.front().cue.active){remoteSilent=true;return;}
+  std::unique_lock lock(soundMutex,std::try_to_lock);
+  if(!lock)return;
   remoteCues=std::move(cues);
+  remoteSilent=false;
 }
 inline RemoteCues readRemoteSound(){
   std::lock_guard lock(soundMutex);
-  return remoteCues;
+  return remoteSilent?RemoteCues{}:remoteCues;
 }
 struct SoundMix {float gain=0,pan=0;};
 inline SoundMix soundPosition(float distance,float right,float volume){

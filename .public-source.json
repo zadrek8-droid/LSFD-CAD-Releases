@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "233b11d1cf464e093ecbb81d4c6543b7ed0e1fae",
+  "sourceCommit": "8d7d7f4aff740621345fd75dee4f197cb9ad3e85",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -93,11 +93,13 @@
     "client/waterfx/flow.h",
     "client/waterfx/hose_identity.h",
     "client/waterfx/model.h",
+    "client/waterfx/performance.h",
     "client/waterfx/pose.h",
     "client/waterfx/remote.h",
     "client/waterfx/resources.h",
     "client/waterfx/runtime.h",
     "client/waterfx/server_hose.h",
+    "client/waterfx/streaming.h",
     "client/waterfx/sync.h",
     "deploy/iri/Dockerfile",
     "deploy/iri/compose.yml",
@@ -142,6 +144,7 @@
     "docs/release-v1.10.4.md",
     "docs/release-v1.10.5.md",
     "docs/release-v1.10.6.md",
+    "docs/release-v1.10.7.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
     "docs/release-v1.3.1.md",
@@ -299,6 +302,7 @@
     "tests/release_auth_host.cpp",
     "tests/waterfx.cpp",
     "tests/waterfx_package.py",
+    "tests/waterfx_performance.cpp",
     "tests/waterfx_reset_dx9.cpp",
     "tests/waterfx_sync.cpp",
     "tests/waterfx_websocket.cjs"

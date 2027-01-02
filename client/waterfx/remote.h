@@ -2,6 +2,7 @@
 namespace waterfx {
 inline NozzleAsset remoteNozzle;
 inline ULONGLONG remoteDraw=0;
+inline unsigned renderedPeers=0;
 inline serverHose::Pools remotePools(BYTE *wrapper,bool objects){
   serverHose::Pools pools{wrapper};
   BYTE *all=nullptr;
@@ -74,6 +75,8 @@ inline bool remoteCurrent(unsigned id,const sync::Peer &peer){
     SampFocus::read(ped+0x18,clump)&&clump==peer.pose.clump;
 }
 inline void updateRemote(ULONGLONG now){
+  renderedPeers=0;
+  if(sync::peers.empty())return;
   std::vector<std::pair<float,unsigned>> nearby;
   auto *local=findPed();
   const auto *matrix=local?field<Frame*>(local,0x14):nullptr;
@@ -114,6 +117,7 @@ inline void updateRemote(ULONGLONG now){
       peer.pose={ped,clump};
     }
     peer.wrapper=wrapper;
+    ++renderedPeers;
     peer.range=distance;
     peer.shownYaw+=std::remainder(peer.yaw-peer.shownYaw,360.f)*blend;
     peer.shownPitch=mix(peer.shownPitch,peer.pitch,blend);
@@ -121,14 +125,16 @@ inline void updateRemote(ULONGLONG now){
     maintainPose(peer.pose,now,animationHook,count);
     if(peer.integrated)updateRemoteReplacement(peer,now);
   }
-  if(nearby.empty()&&remoteNozzle.attempted)remoteNozzle.clear();
 }
 inline void submitRemote(BYTE *ped){
+  if(!renderedPeers)return;
   for(auto &[id,peer]:sync::peers){
     if(peer.pose.ped!=ped||!remoteCurrent(id,peer))continue;
+    performance::Measure timing(phase(),performance::Nozzle);
     Frame bone{};
     if(!readHand(peer.pose.clump,bone))return;
-    if(!remoteNozzle.attempted&&!remoteNozzle.load(resourceDirectory,false))
+    if(!nozzleFilesReady)return;
+    if(!remoteNozzle.attempted&&!remoteNozzle.load(nozzleFiles,false))
       cadlog::event(cadlog::Level::Warning,"WATERFX_MFC",remoteNozzle.error);
     if(!remoteNozzle.clump)return;
     peer.hand=peer.mount.apply(bone);

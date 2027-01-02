@@ -1,8 +1,12 @@
 #pragma once
+#include <future>
+#include <thread>
 #include "config.h"
 #include "audio.h"
 #include "server_hose.h"
 #include "equipment.h"
+#include "streaming.h"
+#include "performance.h"
 namespace waterfx {
 inline Flow flow;
 inline GPU gpu;
@@ -35,6 +39,9 @@ inline Point aimDirection(Point forward,float yawDegrees,float pitchDegrees){
   return unit((forward*std::cos(yaw)+right*std::sin(yaw))*std::cos(pitch)+up*std::sin(pitch));
 }
 inline bool equipped=false,firing=false,worldReady=false,loaded=false;
+inline performance::Phase phase(){
+  return firing?performance::Spraying:equipped?performance::Equipped:performance::Off;
+}
 inline std::atomic_bool toggle{false};
 inline bool automaticEquip=false;
 inline Equipment equipment=Equipment::None;
@@ -73,6 +80,25 @@ inline PoseOwner localPose;
 inline bool animationHook=false;
 inline Attachment attachment=defaultMount;
 inline NozzleAsset customNozzle,vanillaNozzle;
+inline NozzleFiles nozzleFiles;
+inline bool nozzleFilesReady=false;
+inline WaterUpload waterUpload;
+inline void prepareNozzle(){
+  static std::future<NozzleFiles> pending;
+  if(nozzleFilesReady)return;
+  if(!pending.valid()){
+    std::packaged_task<NozzleFiles()> task([base=resourceDirectory]{return NozzleFiles::load(base);});
+    auto result=task.get_future();
+    try{std::thread(std::move(task)).detach();}
+    catch(const std::system_error &){return;}
+    pending=std::move(result);
+  }
+  if(pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+  try{nozzleFiles=pending.get();}catch(const std::exception &){}
+  nozzleFilesReady=true;
+  if(nozzleFiles.valid)gpu.local=nozzleFiles.outlet;
+  else cadlog::event(cadlog::Level::Warning,"WaterFX","Invalid or unavailable nozzle.wfx emitter");
+}
 inline bool attachmentDiagnostics=false,showOutlet=false,boneValid=false;
 inline int attachmentTest=3;
 inline Point modelPosition{},outletPosition{};
@@ -242,6 +268,22 @@ inline void studio(){
   I::SameLine();if(I::Button("Save JSON"))saveSettings();
   if(!message.empty())I::TextWrapped("%s",message.c_str());
   if(!I::CollapsingHeader("WaterFX Diagnostics")){I::PopID();return;}
+  if(I::Checkbox("Measure WaterFX frame costs",&performance::enabled)){
+    for(auto &group:performance::samples)for(auto &sample:group)sample={};
+    performance::lastFrame={};
+  }
+  if(performance::enabled){
+    const char *phases[]{"Unequipped","Equipped, flow closed","Spraying"};
+    for(int p=0;p<performance::PhaseCount;++p){
+      I::TextUnformatted(phases[p]);
+      for(int w=0;w<performance::WorkCount;++w){
+        const auto &sample=performance::samples[p][w];
+        if(sample.count)I::Text("%s  %.3f ms avg / %.3f ms max  (%llu)",
+          performance::workNames[w],sample.total/(1000.0*sample.count),sample.peak/1000.0,
+          static_cast<unsigned long long>(sample.count));
+      }
+    }
+  }
   if(I::Checkbox("Visibility diagnostics",&gpu.debug))loggedStatus=nullptr;
   if(gpu.debug){
     I::Checkbox("Emitter and direction",&gpu.markers);
@@ -407,6 +449,7 @@ inline bool mouse(UINT msg,WPARAM w){
   return true;
 }
 inline void pads(bool after){
+  if(!equipped)return;
   const bool allowed=controls();
   const unsigned held=sampleControls();
   const bool alt=allowed && (held&FocusInput::Alt);
@@ -472,7 +515,9 @@ inline void stop(){
   cancelInput(GetAsyncKeyState(VK_LBUTTON)<0);
   equipment=Equipment::None;
   equipped=automaticEquip=false;lastDraw=0;
-  flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
+  flow.clear();
+  if(!customNozzle.geometries)customNozzle.clear();
+  if(!vanillaNozzle.geometries)vanillaNozzle.clear();
   boneValid=false;lastModelPass=0;axesOnscreen=outletOnscreen=false;
 }
 inline void maintainAnim(ULONGLONG now){
@@ -571,7 +616,10 @@ inline void updateControls(ULONGLONG now){
 }
 inline void update(){
   if(testing)return;
+  performance::frame(phase());
+  performance::Measure measure(phase(),performance::Update);
   readSettings();
+  prepareNozzle();
   SampFocus f;
   BYTE *session=apparatusCad::tiller::sync::netGame(f);
   int gameState=0;
@@ -594,8 +642,12 @@ inline void update(){
   BYTE *clump=ped?field<BYTE*>(ped,0x18):nullptr;
   const bool valid=clump && field<float>(ped,0x540)>0 && !(ped[0x46D]&1) &&
     !reinterpret_cast<void*(__cdecl*)(int,bool)>(0x56E0D0)(0,false);
-  serverHose::tick(f,valid?session:nullptr,ped,clump,
-    configPath().empty()?configPath():configPath()/"server-hoses.json");
+  {
+    performance::Measure timing(phase(),performance::ServerHose);
+    static const auto cache=configPath().empty()?configPath():configPath()/"server-hoses.json";
+    serverHose::verbose=gpu.debug;
+    serverHose::tick(f,valid?session:nullptr,ped,clump,cache);
+  }
   if(equipped && (!valid || session!=sessionOwner || ped!=pedOwner ||
      clump!=clumpOwner))stop();
   const auto next=nextEquipment(equipment,valid,toggle.exchange(false),serverHose::selected.entity!=nullptr);
@@ -611,32 +663,26 @@ inline void update(){
   }
   const auto now=GetTickCount64();
   if(equipped)updateControls(now);
-  sync::tick(f.base,session,equipment,firing,flowLock.locked,aimYaw,aimPitch,settings,attachment);
-  updateRemote(now);
-  const bool remoteReady=std::any_of(sync::peers.begin(),sync::peers.end(),[](const auto &entry){
-    return entry.second.pose.ped!=nullptr;
-  });
-  if(!equipped&&!remoteReady){
-    if(gpu.level>=0)gpu.reset();
-    return;
+  {
+    performance::Measure timing(phase(),performance::Network);
+    sync::tick(f.base,session,equipment,firing,flowLock.locked,aimYaw,aimPitch,settings,attachment);
   }
+  updateRemote(now);
   static ULONGLONG nextGpuRetry=0;
-  static std::string lastResourceError;
-  if(worldReady&&device&&deviceReady()&&gpu.level!=settings.quality && now>=nextGpuRetry){
-    bool ok=false;
-    try{ok=gpu.load(device,resourceDirectory,settings.quality,false);}catch(const std::bad_alloc&){}
-    if(!ok){
+  if(gpu.level==settings.quality&&waterUpload.level>=0&&
+     (!waterUpload.read.valid()||waterUpload.read.wait_for(std::chrono::seconds(0))==std::future_status::ready))
+    waterUpload.clear();
+  if(worldReady&&device&&gpu.level!=settings.quality&&now>=nextGpuRetry&&deviceReady()){
+    performance::Measure timing(phase(),performance::Resources);
+    auto result=WaterUpload::Result::Failed;
+    try{result=waterUpload.advance(device,gpu,resourceDirectory,settings.quality);}
+    catch(const std::exception &){waterUpload.fail("Asynchronous asset preparation");}
+    if(result==WaterUpload::Result::Failed){
       nextGpuRetry=now+10000;
-      message=std::string("WaterFX load failed: ")+gpu.loading;
-      if(!gpu.loadError.empty())message+=" | "+gpu.loadError;
-      if(lastResourceError!=message){
-        cadlog::event(cadlog::Level::Warning,"WaterFX",message+" | synchronization remains active");
-        lastResourceError=message;
-      }
-      gpu.reset();
-    }else{
-      if(!lastResourceError.empty())cadlog::event(cadlog::Level::Info,"WaterFX","Visual resources recovered");
-      lastResourceError.clear();
+      message=std::string("WaterFX load failed: ")+waterUpload.error;
+      cadlog::event(cadlog::Level::Warning,"WaterFX",message);
+    }else if(result==WaterUpload::Result::Ready){
+      if(nextGpuRetry)message.clear();
       nextGpuRetry=0;
     }
   }
@@ -685,6 +731,7 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   if(ped!=pedOwner)submitRemote(ped);
   if(!equipped||ped!=pedOwner||field<BYTE*>(ped,0x18)!=clumpOwner||
      !(field<float>(ped,0x540)>0)||(ped[0x46D]&1))return;
+  performance::Measure timing(phase(),performance::Nozzle);
   if(automaticEquip){
     serverHose::renderTarget=serverHose::currentEntity();
     if(!serverHose::enabled||!serverHose::renderTarget)return;
@@ -718,14 +765,15 @@ inline void __fastcall renderPedWithNozzle(BYTE *ped,void *){
   }
   auto &asset=test==0?vanillaNozzle:customNozzle;
   if(!asset.attempted){
-    const bool ok=asset.load(resourceDirectory,test==0);
+    if(test!=0&&!nozzleFilesReady)return;
+    const bool ok=asset.load(nozzleFiles,test==0);
     cadlog::event(ok?cadlog::Level::Info:cadlog::Level::Warning,"WaterFX",
       ok?"RenderWare nozzle loaded: "+asset.path:asset.error+" | "+asset.path);
     if(automaticEquip&&!ok)serverHose::activation("nozzle load failed | "+asset.error);
   }
   const bool first=asset.submissions==0;
   const auto submissions=asset.submissions;
-  asset.submit(model);
+  asset.submit(model,attachmentDiagnostics);
   if(automaticEquip&&asset.submissions!=submissions)lastModelPass=GetTickCount64();
   if(first&&asset.submissions)
     cadlog::event(cadlog::Level::Info,"WaterFX","First nozzle submission | "+asset.path);
@@ -734,6 +782,23 @@ inline void (__cdecl *fading)();
 inline void __cdecl world(){
   fading();
   if(!device)return;
+  const bool localPass=equipped&&(firing||flow.active||!flow.pool.empty()||
+    !flow.rings.empty()||(gpu.debug&&gpu.markers));
+  const bool remotePass=std::any_of(sync::peers.begin(),sync::peers.end(),[](const auto &entry){
+    const auto &peer=entry.second;
+    return peer.pose.ped&&(peer.flow||peer.particles);
+  });
+  if(!localPass&&lastDraw){
+    publishSound({});
+    lastDraw=0;
+  }
+  if(!remotePass&&remoteDraw){
+    publishRemoteSound({});
+    sync::activeStreams=0;
+    remoteDraw=0;
+  }
+  if(!localPass&&!remotePass)return;
+  performance::Measure timing(phase(),performance::WaterPass);
   const bool draw=gpu.level>=0&&deviceReady();
   const auto nowMs=GetTickCount64();
   const bool currentHand=renderedHandValid&&nowMs-lastModelPass<100;
@@ -751,8 +816,8 @@ inline void __cdecl world(){
   if(!(len({v._13,v._23,v._33})>.5f) || !(std::abs(projection._11)>.001f)){
     status("Invalid RenderWare camera matrices");return;
   }
-  drawRemote(v,projection,draw);
-  if(!equipped)return;
+  if(remotePass)drawRemote(v,projection,draw);
+  if(!localPass)return;
   if(findPed()!=pedOwner||
      !(field<float>(pedOwner,0x540)>0)||(pedOwner[0x46D]&1)||
      field<BYTE*>(pedOwner,0x18)!=clumpOwner)return;

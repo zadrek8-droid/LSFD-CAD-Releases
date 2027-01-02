@@ -126,7 +126,13 @@ void stopCadNetwork() {
 cadapi::Diagnostics wsMetrics;
 S wsFailureCategory;
 S sendOp(S op, J payload = J::object(), int version = -1) {
-  std::lock_guard lock(gate);
+  std::unique_lock lock(gate,std::defer_lock);
+  // WaterFX retries transiently rejected states from its next update.
+  const bool waterState=op=="waterfx.sync"&&
+    (payload["action"]=="state"||payload["action"]=="pulse");
+  if(waterState){
+    if(!lock.try_lock())return {};
+  }else lock.lock();
   if (!online || outgoing.size() > 32)
     return {};
   const S request = std::to_string(++seq);

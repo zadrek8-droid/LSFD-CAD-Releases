@@ -18,6 +18,32 @@ struct Attachment {
             bone.rotate({a*d*e+b*f,a*d*f-b*e,a*c})*scale.z,0,bone.apply(offset),0};
   }
 };
+struct NozzleFiles {
+  std::vector<char> dff,txd;
+  Pose outlet{};
+  bool valid=false;
+  static std::vector<char> read(const std::filesystem::path &path){
+    std::ifstream file(path,std::ios::binary|std::ios::ate);
+    const auto size=file.tellg();
+    if(size<12||size>16*1024*1024)return {};
+    std::vector<char> bytes(static_cast<size_t>(size));
+    if(!file.seekg(0).read(bytes.data(),size))return {};
+    return bytes;
+  }
+  static NozzleFiles load(const std::filesystem::path &base){
+    NozzleFiles files;
+    files.dff=read(base/"lsfd_hose_ribbed.dff");
+    files.txd=read(base/"lsfd_hose_ribbed.txd");
+    std::ifstream model(base/"nozzle.wfx",std::ios::binary);
+    DWORD tag=0,count=0;
+    model.read(reinterpret_cast<char*>(&tag),4)
+      .read(reinterpret_cast<char*>(&files.outlet),sizeof files.outlet)
+      .read(reinterpret_cast<char*>(&count),4);
+    files.valid=bool(model)&&tag==0x31584657&&count==4&&
+      len(files.outlet.origin)<1.f&&std::abs(len(files.outlet.axis)-1)<.001f;
+    return files;
+  }
+};
 struct NozzleAsset {
   void *dict=nullptr,*clump=nullptr;
   unsigned geometries=0,atomics=0;
@@ -56,19 +82,9 @@ struct NozzleAsset {
     return {};
   }
 
-  static void *read(const std::filesystem::path &path,bool vanilla,const char *name,unsigned type,
-                    unsigned loader,std::string &error){
+  static void *read(const std::vector<char> &bytes,unsigned type,unsigned loader,std::string &error){
     struct Memory {const void *start;unsigned length;};
-    auto bytes=vanilla?stock(name):std::vector<char>{};
-    if(!vanilla){
-      std::ifstream file(path,std::ios::binary|std::ios::ate);
-      if(!file){error="Cannot open resource";return nullptr;}
-      const auto size=file.tellg();
-      if(size<12||size>16*1024*1024){error="Invalid resource size";return nullptr;}
-      bytes.resize(static_cast<std::size_t>(size));
-      if(!file.seekg(0).read(bytes.data(),size)){error="Resource read failed";return nullptr;}
-    }
-    if(bytes.empty()){error="Stock IMG member unavailable";return nullptr;}
+    if(bytes.empty()){error="Model file unavailable";return nullptr;}
     Memory memory{bytes.data(),unsigned(bytes.size())};
     void *stream=rw<void*>(0x7ECEF0,3,1,&memory);
     if(!stream){error="RenderWare memory stream open failed";return nullptr;}
@@ -86,15 +102,15 @@ struct NozzleAsset {
     if(*reinterpret_cast<void**>(static_cast<BYTE*>(atomic)+0x18))++asset.geometries;
     return atomic;
   }
-  bool load(const std::filesystem::path &base,bool vanilla){
+  bool load(const NozzleFiles &files,bool vanilla){
     if(attempted)return clump&&geometries;
     attempted=true;
     path=vanilla?"models/gta3.img (bat.dff + bat.txd)":"Resources/WaterFX/lsfd_hose_ribbed";
-    dict=read(base/"lsfd_hose_ribbed.txd",vanilla,"bat.txd",0x16,0x804C30,error);
+    dict=vanilla?read(stock("bat.txd"),0x16,0x804C30,error):read(files.txd,0x16,0x804C30,error);
     if(!dict){error="TXD: "+error;return false;}
     auto previous=rw<void*>(0x7F3A90);
     rw<void*>(0x7F3A70,dict);
-    clump=read(base/"lsfd_hose_ribbed.dff",vanilla,"bat.dff",0x10,0x74B420,error);
+    clump=vanilla?read(stock("bat.dff"),0x10,0x74B420,error):read(files.dff,0x10,0x74B420,error);
     rw<void*>(0x7F3A70,previous);
     if(!clump){error="DFF: "+error;return false;}
     rw<void*>(0x749B70,clump,inspect,this);
@@ -107,7 +123,7 @@ struct NozzleAsset {
     if(sphere)asset.radius=std::max(asset.radius,sphere->radius);
     return atomic;
   }
-  void submit(Frame pose){
+  void submit(Frame pose,bool measureBounds=false){
     if(!clump||!geometries)return;
     // The clump root is RwObject.parent. Keep RW in charge of dirty-frame synchronization.
     void *frame=*reinterpret_cast<void**>(static_cast<BYTE*>(clump)+4);
@@ -115,8 +131,10 @@ struct NozzleAsset {
     rw<Frame*>(0x7F18A0,&pose);
     rw<void*>(0x7F0F70,frame,&pose,0);
     rw<void*>(0x7F0990,frame);
-    radius=0;
-    rw<void*>(0x749B70,clump,bounds,this);
+    if(measureBounds){
+      radius=0;
+      rw<void*>(0x749B70,clump,bounds,this);
+    }
 
     // These states are cached by RenderWare. Restore through the same API.
     constexpr unsigned states[]={D3DRS_COLORWRITEENABLE,D3DRS_ZENABLE,D3DRS_ZWRITEENABLE};

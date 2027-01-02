@@ -58,6 +58,9 @@ struct GPU {
     for(auto &p:atlas)drop(p);
     level=-1;draws=submissions=0;
   }
+  void atlasSwap(std::array<IDirect3DTexture9*,LayerCount> &textures){
+    std::swap_ranges(std::begin(atlas),std::end(atlas),textures.begin());
+  }
   static bool readPixels(std::istream &in,IDirect3DTexture9 *tex,int mip,int width,int height){
     D3DLOCKED_RECT locked;
     if(FAILED(tex->LockRect(mip,&locked,nullptr,0)))return false;

@@ -1,5 +1,6 @@
 #pragma once
 #include "equipment.h"
+#include <optional>
 namespace waterfx::sync {
 inline bool show=true;
 inline int volume=70;
@@ -10,7 +11,13 @@ inline S scope,session,joinRequest;
 inline ULONGLONG joinSent=0,nextPulse=0,lastSent=0;
 inline constexpr ULONGLONG responseTimeout=3000,retryDelay=1000;
 inline unsigned sequence=0,sent=0,received=0;
-inline J previous;
+struct SentState {
+  Equipment equipment;
+  bool flow,continuous;
+  float yaw,pitch,speed,spread;
+  std::array<float,7> mount;
+};
+inline std::optional<SentState> previous;
 inline constexpr unsigned maxVisual=24,maxStreams=8;
 struct Peer {
   S session;
@@ -72,7 +79,7 @@ inline void reset(){
   clear();
   session.clear();joinRequest.clear();
   sequence=0;joinSent=nextPulse=lastSent=0;
-  previous=nullptr;
+  previous.reset();
 }
 inline void state(const J &data){
   const auto id=data.at("player").get<unsigned>();
@@ -203,25 +210,28 @@ inline void tick(BYTE *base,BYTE *connection,Equipment equipment,bool fire,bool 
   if(now>=nextPulse&&!sendOp("waterfx.sync",{{"action","pulse"}}).empty())nextPulse=now+4000;
   const bool active=equipment!=Equipment::None;
   const bool integrated=equipment==Equipment::Gamemode;
-  if(!active&&previous.is_null())return;
+  if(!active&&!previous)return;
   fire=active&&fire;
+  continuous=fire&&continuous;
+  const bool changeEquipment=!previous||previous->equipment!=equipment;
+  const bool important=changeEquipment||previous->flow!=fire||previous->continuous!=continuous;
+  if(!important&&(!active||now-lastSent<100))return;
   const auto quantize=[](float v){return std::round(v*20.f)/20.f;};
-  J data={{"action","state"},{"equipped",active},{"mode",integrated?"gamemode":"manual"},
-          {"flow",fire},{"continuous",fire&&continuous},{"yaw",quantize(yaw)},{"pitch",quantize(pitch)},
-          {"speed",settings.speed},{"spread",settings.spread},{"mount",mountJson(mount)}};
-  const bool important=previous.is_null()||
-    previous["equipped"]!=data["equipped"]||previous["flow"]!=data["flow"]||
-    previous["mode"]!=data["mode"]||previous["continuous"]!=data["continuous"];
-  if(data==previous||(!important&&(!active||now-lastSent<100)))return;
-  auto frame=data;
-  frame["sequence"]=sequence+1;
+  const SentState next{equipment,fire,continuous,quantize(yaw),quantize(pitch),settings.speed,
+    settings.spread,{mount.offset.x,mount.offset.y,mount.offset.z,mount.angles.x,mount.angles.y,
+      mount.angles.z,mount.scale.x}};
+  if(!important&&previous->yaw==next.yaw&&previous->pitch==next.pitch&&
+     previous->speed==next.speed&&previous->spread==next.spread&&previous->mount==next.mount)return;
+  const J frame={{"action","state"},{"equipped",active},{"mode",integrated?"gamemode":"manual"},
+    {"flow",next.flow},{"continuous",next.continuous},{"yaw",next.yaw},{"pitch",next.pitch},
+    {"speed",next.speed},{"spread",next.spread},{"mount",mountJson(mount)},{"sequence",sequence+1}};
   if(!sendOp("waterfx.sync",frame).empty()){
-    if(previous.is_null()||previous["equipped"]!=data["equipped"]||previous["mode"]!=data["mode"])
+    if(changeEquipment)
       cadlog::event(cadlog::Level::Info,"WATERFX_MFC",
         S(active?"Equipment queued | ":"Unequip queued | ")+(integrated?"gamemode":"manual"));
     ++sequence;++sent;
     lastSent=now;
-    previous=std::move(data);
+    previous=next;
   }
 }
 }

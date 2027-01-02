@@ -119,6 +119,8 @@ void route(bool integrated) {
   auto sent=frames();
   assert(sent.size()==1&&sent[0]["equipped"]==true&&sent[0]["flow"]==false&&sent[0]["mode"]==mode);
   assert(sent[0]["mount"]==mountJson(mount)&&sent[0]["sequence"]==1);
+  for(int frame=0;frame<120;++frame)update(false,false);
+  assert(frames().size()==1);
   BYTE original=0,recreated=0;
   if(integrated){
     serverHose::Mount known;

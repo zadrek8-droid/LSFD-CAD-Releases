@@ -1,3 +1,7 @@
+## LSFD CAD V1.10.7
+
+- Evita recargar los atlas de WaterFX en cada equipamiento. Lee los archivos en segundo plano, reparte la carga DX9 y omite los pases de agua cuando el flujo está cerrado y ya no quedan partículas. [Notas](docs/release-v1.10.7.md).
+
 ## LSFD CAD V1.10.6
 
 - Usa el mismo render remoto para `/waterfx` y `/manguera`. Oculta en cada receptor con ASI el pitón y los chorros de mano identificados del gamemode. [Notas](docs/release-v1.10.6.md).

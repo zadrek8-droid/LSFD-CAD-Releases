@@ -17,7 +17,7 @@ inline bool pools(BYTE *session,BYTE *gamePed,Pools &result){
     SampFocus::read(all+0x14,result.objects)&&result.objects;
 }
 inline bool readMount(const Pools &p,BYTE *gamePed,int slot,Mount &out,
-                      BYTE *object=nullptr,bool diagnostics=false){
+                      BYTE *object=nullptr,bool diagnostics=false,bool linkedOnly=false){
   out.slot=slot;
   if(slot<10){
     struct Accessory {int model,bone;std::array<float,9> transform;};
@@ -52,6 +52,7 @@ inline bool readMount(const Pools &p,BYTE *gamePed,int slot,Mount &out,
       std::array<float,4> rotation{};
       if(!SampFocus::read(out.entity+0xfc,out.parent))return false;
       out.linked=out.parent==gamePed;
+      if(linkedOnly&&!out.linked)return false;
       if(out.parent){
         if(!SampFocus::read(out.entity+0x100,offset)||
            !SampFocus::read(out.entity+0x118,rotation))return false;
@@ -97,7 +98,8 @@ inline void accessories(const Pools &p,BYTE *ped,std::vector<Mount> &result){
   }
 }
 
-inline bool attachedObjects(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result){
+inline bool attachedObjects(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result,
+                            bool linkedOnly=true){
   struct ObjectSlots {
     int active[objectCount];
     BYTE *objects[objectCount];
@@ -107,18 +109,21 @@ inline bool attachedObjects(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mou
   for(unsigned i=0;i<objectCount;++i){
     if(!slots.active[i]||!slots.objects[i])continue;
     Mount mount;
-    if(!readMount(p,ped,int(i)+10,mount,slots.objects[i],true))continue;
+    if(!readMount(p,ped,int(i)+10,mount,slots.objects[i],true,linkedOnly))continue;
     mount.hand=mount.positioned&&std::any_of(handPositions.begin(),handPositions.end(),
       [&](Point hand){return len(mount.position-hand)<.50f;});
     result.push_back(mount);
   }
   return true;
 }
-inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result){
+inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result,bool linkedOnly=true){
   accessories(p,ped,result);
-  return attachedObjects(p,ped,clump,result);
+  return attachedObjects(p,ped,clump,result,linkedOnly);
 }
 inline bool enabled=true,renderHook=false;
+inline bool verbose=false;
+inline bool saveLearned=false;
+inline std::future<DWORD> cacheWrite;
 inline DWORD gameThread=0;
 inline BYTE *module=nullptr,*session=nullptr,*ped=nullptr,*clump=nullptr;
 inline std::string scope;
@@ -138,6 +143,7 @@ inline void log(const std::string &message){
   cadlog::event(cadlog::Level::Info,"WATERFX_SERVER_HOSE",message);
 }
 inline bool reserveDetail(){
+  if(!verbose)return false;
   if(diagnosticLines<96){++diagnosticLines;return true;}
   ++omittedLines;
   return false;
@@ -203,12 +209,14 @@ inline ConfigJson animations(BYTE *ownerClump){
 }
 
 inline void logSnapshot(const char *stage,const std::vector<Mount> &objects){
+  if(!verbose)return;
   log(std::string(stage)+" snapshot | slots occupied="+std::to_string(objects.size()));
   for(const auto &mount:objects)
     if(mount.linked||mount.hand)detailMount(std::string(stage)+" ",mount);
 }
 
 inline void logChanges(const std::vector<Mount> &after){
+  if(!verbose)return;
   size_t i=0,j=0;
   while(i<previous.size()||j<after.size()){
     if(j==after.size()||(i<previous.size()&&previous[i].slot<after[j].slot)){
@@ -262,7 +270,7 @@ inline void capture(){
   diagnosticLines=omittedLines=0;
   Pools p;
   std::vector<Mount> baseline;
-  if(!pools(session,ped,p)||!snapshot(p,ped,clump,baseline)){
+  if(!pools(session,ped,p)||!snapshot(p,ped,clump,baseline,!verbose)){
     until=withdrawUntil=0;
     withdrawal=false;
     log("Before snapshot unavailable");
@@ -276,8 +284,10 @@ inline void capture(){
   before=std::move(baseline);
   seen.clear();previous=before;
   logSnapshot("Before",before);
-  lastAnimations=animations(clump);
-  log("Before animations [group,id,hash] "+lastAnimations.dump());
+  if(verbose){
+    lastAnimations=animations(clump);
+    log("Before animations [group,id,hash] "+lastAnimations.dump());
+  }
 }
 inline void __fastcall observe(void *input,void *,const char *line){
   if(GetCurrentThreadId()==gameThread&&enabled&&session&&isCommand(line)){
@@ -318,8 +328,25 @@ inline bool current(const Mount &mount){
   Mount live;
   return current(mount,live);
 }
+inline void persistLearned(const std::filesystem::path &path){
+  if(cacheWrite.valid()){
+    if(cacheWrite.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+    DWORD result=ERROR_WRITE_FAULT;
+    try{result=cacheWrite.get();}catch(const std::exception &){}
+    if(result)log("Could not save learned profile | Win32 "+std::to_string(result));
+    else log("Learned profile from correlated equip and removal");
+  }
+  if(!saveLearned)return;
+  std::packaged_task<DWORD()> task([path,snapshot=learned]{return writeConfig(path,snapshot);});
+  auto result=task.get_future();
+  try{std::thread(std::move(task)).detach();}
+  catch(const std::system_error &){return;}
+  cacheWrite=std::move(result);
+  saveLearned=false;
+}
 inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
                  const std::filesystem::path &cache){
+  persistLearned(cache);
   if(!enabled||!net||!owner||!ownerClump){reset();return;}
   const auto now=GetTickCount64();
   if(session!=net||ped!=owner||clump!=ownerClump){
@@ -373,9 +400,7 @@ inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
         const auto signature=selected.profile();
         if(!learned.contains(scope)||learned[scope]!=signature){
           learned[scope]=signature;
-          if(const auto error=writeConfig(cache,learned))
-            log("Could not save learned profile | Win32 "+std::to_string(error));
-          else log("Learned profile from correlated equip and removal");
+          saveLearned=true;
         }
       }
       log("Selected hose remained absent; restoring original render");
@@ -394,16 +419,18 @@ inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
   nextSample=now+100;
   Pools p;
   std::vector<Mount> after;
-  if(!pools(session,ped,p)||!snapshot(p,ped,clump,after)){
+  if(!pools(session,ped,p)||!snapshot(p,ped,clump,after,!verbose)){
     until=0;
     log("Observation ended because the object snapshot is unavailable");
     return;
   }
   logChanges(after);
-  const auto activeAnimations=animations(clump);
-  if(activeAnimations!=lastAnimations){
-    detail("Animations changed [group,id,hash] "+activeAnimations.dump());
-    lastAnimations=activeAnimations;
+  if(verbose){
+    const auto activeAnimations=animations(clump);
+    if(activeAnimations!=lastAnimations){
+      detail("Animations changed [group,id,hash] "+activeAnimations.dump());
+      lastAnimations=activeAnimations;
+    }
   }
   for(const auto &mount:after){
     if(!eligible(mount)||
@@ -416,7 +443,7 @@ inline void tick(const SampFocus &f,BYTE *net,BYTE *owner,BYTE *ownerClump,
   if(now<until){previous=std::move(after);return;}
   until=0;
   logSnapshot("After",after);
-  log("After animations [group,id,hash] "+lastAnimations.dump());
+  if(verbose)log("After animations [group,id,hash] "+lastAnimations.dump());
   if(!selected.entity&&!withdrawal){
     const auto profile=learned.find(scope);
     selected=identify(seen,previous,after,profile==learned.end()?ConfigJson{}:*profile);
