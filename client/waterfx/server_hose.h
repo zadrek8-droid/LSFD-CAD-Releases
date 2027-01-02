@@ -90,17 +90,20 @@ inline std::vector<Point> hands(BYTE *clump){
   return result;
 }
 
-inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result){
+inline void accessories(const Pools &p,BYTE *ped,std::vector<Mount> &result){
+  for(int i=0;i<10;++i){
+    Mount mount;
+    if(readMount(p,ped,i,mount,nullptr,true))result.push_back(mount);
+  }
+}
+
+inline bool attachedObjects(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result){
   struct ObjectSlots {
     int active[objectCount];
     BYTE *objects[objectCount];
   } slots{};
   if(!SampFocus::read(p.objects+4,slots))return false;
   const auto handPositions=hands(clump);
-  for(int i=0;i<10;++i){
-    Mount mount;
-    if(readMount(p,ped,i,mount,nullptr,true))result.push_back(mount);
-  }
   for(unsigned i=0;i<objectCount;++i){
     if(!slots.active[i]||!slots.objects[i])continue;
     Mount mount;
@@ -110,6 +113,10 @@ inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &re
     result.push_back(mount);
   }
   return true;
+}
+inline bool snapshot(const Pools &p,BYTE *ped,BYTE *clump,std::vector<Mount> &result){
+  accessories(p,ped,result);
+  return attachedObjects(p,ped,clump,result);
 }
 inline bool enabled=true,renderHook=false;
 inline DWORD gameThread=0;
@@ -139,12 +146,12 @@ inline void detail(const std::string &message){
   if(reserveDetail())log(message);
 }
 
-inline int baseModel(int model){
-  if(model>=0||!module)return model;
+inline int baseModel(int model,BYTE *registryModule=module){
+  if(model>=0||!registryModule)return model;
   // DL model registry used by RVA 0xCCC0 and 0xCE90.
   BYTE *registry=nullptr,*entries=nullptr;
   unsigned count=0;
-  if(!SampFocus::read(module+0x2aca28,registry)||!registry||
+  if(!SampFocus::read(registryModule+0x2aca28,registry)||!registry||
      !SampFocus::read(registry,entries)||!entries||
      !SampFocus::read(registry+4,count)||count>65536)return 0;
   for(unsigned i=0;i<count;++i){
@@ -155,6 +162,11 @@ inline int baseModel(int model){
        SampFocus::read(entry+7,type)&&type==2&&SampFocus::read(entry+0xc,base))return base;
   }
   return 0;
+}
+
+inline bool currentMount(const Pools &p,BYTE *owner,const Mount &mount,Mount &live){
+  return mount.entity&&readMount(p,owner,mount.slot,live)&&
+    live.entity&&live.visible&&live.same(mount);
 }
 inline std::string describe(const Mount &mount){
   auto data=mount.profile();
@@ -296,7 +308,7 @@ inline bool current(const Mount &mount,Mount &live){
   Pools p;
   return mount.entity&&module&&SampFocus::read(module+0x2aca24,net)&&net==session&&
     SampFocus::read(net+0x3cd,state)&&state==5&&pools(session,ped,p)&&
-    readMount(p,ped,mount.slot,live)&&live.entity&&live.visible&&live.same(mount);
+    currentMount(p,ped,mount,live);
 }
 inline BYTE *currentEntity(){
   Mount live;

@@ -1,5 +1,6 @@
 # Documentación técnica
 
+- [V1.10.6 Reemplazo remoto de la manguera del gamemode](./release-v1.10.6.md)
 - [V1.10.5 Recuperación de WaterFX al volver al juego](./release-v1.10.5.md)
 - [V1.10.4 Sincronizaci?n autom?tica de WaterFX](./release-v1.10.4.md)
 - [V1.10.3 Salida del Firetruck 407](./release-v1.10.3.md)

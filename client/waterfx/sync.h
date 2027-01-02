@@ -16,18 +16,18 @@ struct Peer {
   S session;
   unsigned revision=0;
   bool equipped=false,flow=false,continuous=false,integrated=false,retired=false;
-  bool possibleOriginal=false;
   float yaw=0,pitch=0,spread=2,speed=23,shownYaw=0,shownPitch=0,range=0;
   Attachment mount=defaultMount;
-  BYTE *player=nullptr,*wrapper=nullptr,*hidden=nullptr;
+  BYTE *player=nullptr,*wrapper=nullptr;
   ULONGLONG rendered=0,originalCheck=0;
-  int originalSlot=-1;
-  J originalProfile,originalCandidate;
+  serverHose::Mount original,originalCandidate;
+  std::vector<serverHose::Mount> originalJets;
   Frame hand{};
   PoseOwner pose;
   std::unique_ptr<Flow> particles;
 };
 inline std::map<unsigned,Peer> peers;
+inline std::map<int,int> attachmentBases;
 inline unsigned activeStreams=0;
 inline BYTE *lookup(unsigned id){
   if(!players||!module||!net||id>=1004)return nullptr;
@@ -45,19 +45,25 @@ inline BYTE *gamePed(BYTE *player,BYTE *&wrapper){
     SampFocus::read(wrapper+0x2a4,ped);
   return ped;
 }
+inline void clearReplacement(Peer &peer){
+  peer.originalCheck=0;
+  peer.original={};
+  peer.originalCandidate={};
+  peer.originalJets.clear();
+}
 inline void release(unsigned id,Peer &peer){
   BYTE *wrapper=nullptr;
   auto *player=lookup(id);
   releasePose(peer.pose,player==peer.player?gamePed(player,wrapper):nullptr);
   peer.particles.reset();
-  peer.wrapper=peer.hidden=nullptr;
-  peer.originalCandidate=nullptr;
-  peer.possibleOriginal=false;
+  peer.wrapper=nullptr;
+  clearReplacement(peer);
   peer.rendered=0;
 }
 inline void clear(){
   for(auto &[id,peer]:peers)release(id,peer);
   peers.clear();
+  attachmentBases.clear();
   activeStreams=0;
   publishRemoteSound({});
 }
@@ -101,14 +107,8 @@ inline void state(const J &data){
     peer.shownYaw=yaw;peer.shownPitch=pitch;
   }
   peer.revision=revision;
-  if(peer.integrated!=integrated){
-    peer.originalProfile=nullptr;
-    peer.originalCandidate=nullptr;
-    peer.possibleOriginal=false;
-    peer.originalSlot=-1;
-    peer.hidden=nullptr;
-    peer.originalCheck=0;
-  }
+  if(peer.integrated!=integrated)clearReplacement(peer);
+  if(integrated&&peer.flow!=flowing)peer.originalCheck=0;
   peer.equipped=true;
   peer.mount=mount;
   peer.yaw=yaw;peer.pitch=pitch;peer.speed=speed;peer.spread=spread;

@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "0bb7ea38ada24824190b1334ac91e10dca77c3b3",
+  "sourceCommit": "233b11d1cf464e093ecbb81d4c6543b7ed0e1fae",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -141,6 +141,7 @@
     "docs/release-v1.10.3.md",
     "docs/release-v1.10.4.md",
     "docs/release-v1.10.5.md",
+    "docs/release-v1.10.6.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
     "docs/release-v1.3.1.md",

@@ -808,9 +808,16 @@ inline void __fastcall renderObjectWithReplacement(BYTE *object,void *){
   }
   if(sync::show&&serverHose::enabled&&!deviceLost){
     for(auto &[id,peer]:sync::peers){
-      if(object!=peer.hidden||!peer.rendered||GetTickCount64()-peer.rendered>=150||
-         !remoteCurrent(id,peer))continue;
-      if(remoteMountCurrent(peer,object))return;
+      if(!peer.equipped||!peer.integrated||
+         !peer.rendered||GetTickCount64()-peer.rendered>=150)continue;
+      const serverHose::Mount *replacement=nullptr;
+      if(object==peer.original.entity)replacement=&peer.original;
+      else{
+        const auto jet=std::find_if(peer.originalJets.begin(),peer.originalJets.end(),
+          [object](const auto &mount){return object==mount.entity;});
+        if(jet!=peer.originalJets.end())replacement=&*jet;
+      }
+      if(replacement&&remoteCurrent(id,peer)&&remoteMountCurrent(peer,*replacement))return;
     }
   }
   renderObject(object);

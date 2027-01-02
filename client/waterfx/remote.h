@@ -2,39 +2,61 @@
 namespace waterfx {
 inline NozzleAsset remoteNozzle;
 inline ULONGLONG remoteDraw=0;
-inline BYTE *remoteOriginal(sync::Peer &peer){
-  if(!peer.integrated||!serverHose::enabled||!peer.wrapper||!peer.pose.ped)return nullptr;
-  const auto signature=serverHose::learned.find(sync::scope);
-  serverHose::Pools pools{peer.wrapper};
+inline serverHose::Pools remotePools(BYTE *wrapper,bool objects){
+  serverHose::Pools pools{wrapper};
   BYTE *all=nullptr;
-  if(!SampFocus::read(sync::net+0x3de,all)||!all||
-     !SampFocus::read(all+0x14,pools.objects)||!pools.objects)return nullptr;
-  std::vector<serverHose::Mount> mounts;
-  if(!serverHose::snapshot(pools,peer.pose.ped,peer.pose.clump,mounts))return nullptr;
-  peer.possibleOriginal=std::any_of(mounts.begin(),mounts.end(),serverHose::eligible);
-  const J profile=signature!=serverHose::learned.end()?*signature:peer.originalProfile;
-  const auto match=serverHose::uniqueHose(mounts,profile);
-  if(!match.entity){
-    peer.originalCandidate=nullptr;
-    return nullptr;
-  }
-  if(profile.is_null()&&peer.originalCandidate!=match.profile()){
-    peer.originalCandidate=match.profile();
-    return nullptr;
-  }
-  peer.originalSlot=match.slot;
-  peer.originalProfile=match.profile();
-  return match.entity;
+  if(objects&&sync::net&&SampFocus::read(sync::net+0x3de,all)&&all)
+    SampFocus::read(all+0x14,pools.objects);
+  return pools;
 }
-inline bool remoteMountCurrent(const sync::Peer &peer,BYTE *object){
-  if(!object||peer.originalSlot<0||peer.originalProfile.is_null())return false;
-  serverHose::Pools pools{peer.wrapper};
-  BYTE *all=nullptr;
-  if(peer.originalSlot>=10&&(!SampFocus::read(sync::net+0x3de,all)||!all||
-     !SampFocus::read(all+0x14,pools.objects)||!pools.objects))return false;
-  serverHose::Mount mount;
-  return serverHose::readMount(pools,peer.pose.ped,peer.originalSlot,mount)&&
-    mount.entity==object&&mount.linked&&mount.visible&&mount.profile()==peer.originalProfile;
+inline int remoteAttachmentBase(int model){
+  if(model>=0)return model;
+  const auto cached=sync::attachmentBases.find(model);
+  if(cached!=sync::attachmentBases.end())return cached->second;
+  const int base=serverHose::baseModel(model,sync::module);
+  if(base>0)sync::attachmentBases.emplace(model,base);
+  return base;
+}
+inline void updateRemoteReplacement(sync::Peer &peer,ULONGLONG now){
+  if(!peer.integrated||!serverHose::enabled){
+    sync::clearReplacement(peer);
+    return;
+  }
+  if(now<peer.originalCheck)return;
+  auto pools=remotePools(peer.wrapper,false);
+  std::vector<serverHose::Mount> mounts;
+  serverHose::accessories(pools,peer.pose.ped,mounts);
+  peer.originalJets.clear();
+  mounts.erase(std::remove_if(mounts.begin(),mounts.end(),[&](const auto &mount){
+    if(!serverHose::eligible(mount)||mount.bone!=6)return false;
+    const int base=mount.gameModel==serverHose::waterMeshBase?mount.gameModel:
+      remoteAttachmentBase(mount.model);
+    if(!serverHose::handWaterMesh(mount,base))return false;
+    peer.originalJets.push_back(mount);
+    return true;
+  }),mounts.end());
+
+  const auto learned=serverHose::learned.find(sync::scope);
+  const J profile=learned!=serverHose::learned.end()?*learned:
+    serverHose::selected.entity&&serverHose::scope==sync::scope?serverHose::selected.profile():J{};
+  auto match=serverHose::remoteNozzle(mounts,profile);
+  peer.originalCheck=now+100;
+  if(!match.entity){
+    pools=remotePools(peer.wrapper,true);
+    if(pools.objects)serverHose::attachedObjects(pools,peer.pose.ped,peer.pose.clump,mounts);
+    match=serverHose::remoteNozzle(mounts,profile);
+    peer.originalCheck=now+250;
+  }
+  const bool stable=match.entity&&peer.originalCandidate.entity&&
+    match.same(peer.originalCandidate);
+  peer.original=(stable||(match.entity&&match.profile()==profile))?match:serverHose::Mount{};
+  peer.originalCandidate=match;
+}
+inline bool remoteMountCurrent(const sync::Peer &peer,const serverHose::Mount &mount){
+  const auto pools=remotePools(peer.wrapper,mount.slot>=10);
+  serverHose::Mount live;
+  return (mount.slot<10||pools.objects)&&
+    serverHose::currentMount(pools,peer.pose.ped,mount,live)&&live.entity==mount.entity;
 }
 inline bool remoteValid(BYTE *player,BYTE *ped){
   BYTE state=0;
@@ -58,12 +80,7 @@ inline void updateRemote(ULONGLONG now){
   for(auto &[id,peer]:sync::peers){
     if(!peer.equipped||peer.retired)continue;
     auto *player=sync::lookup(id);
-    if(peer.player&&player!=peer.player){
-      sync::release(id,peer);
-      peer.originalCheck=0;
-      peer.originalProfile=nullptr;
-      peer.originalSlot=-1;
-    }
+    if(peer.player&&player!=peer.player)sync::release(id,peer);
     peer.player=player;
     BYTE *wrapper=nullptr;
     auto *ped=sync::gamePed(player,wrapper);
@@ -95,7 +112,6 @@ inline void updateRemote(ULONGLONG now){
     if(ped!=peer.pose.ped||clump!=peer.pose.clump){
       sync::release(id,peer);
       peer.pose={ped,clump};
-      peer.originalCheck=0;
     }
     peer.wrapper=wrapper;
     peer.range=distance;
@@ -103,10 +119,7 @@ inline void updateRemote(ULONGLONG now){
     peer.shownPitch=mix(peer.shownPitch,peer.pitch,blend);
     unsigned count=0;
     maintainPose(peer.pose,now,animationHook,count);
-    if(peer.integrated&&now>=peer.originalCheck){
-      peer.hidden=remoteOriginal(peer);
-      peer.originalCheck=now+(peer.hidden?1000:250);
-    }
+    if(peer.integrated)updateRemoteReplacement(peer,now);
   }
   if(nearby.empty()&&remoteNozzle.attempted)remoteNozzle.clear();
 }
@@ -115,8 +128,6 @@ inline void submitRemote(BYTE *ped){
     if(peer.pose.ped!=ped||!remoteCurrent(id,peer))continue;
     Frame bone{};
     if(!readHand(peer.pose.clump,bone))return;
-    if(peer.integrated&&serverHose::enabled&&peer.possibleOriginal&&
-       !remoteMountCurrent(peer,peer.hidden))return;
     if(!remoteNozzle.attempted&&!remoteNozzle.load(resourceDirectory,false))
       cadlog::event(cadlog::Level::Warning,"WATERFX_MFC",remoteNozzle.error);
     if(!remoteNozzle.clump)return;

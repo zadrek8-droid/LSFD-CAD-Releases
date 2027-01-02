@@ -58,6 +58,39 @@ inline Mount uniqueHose(const std::vector<Mount> &mounts,const ConfigJson &signa
   return match;
 }
 
+// SARP registers the seven attached water meshes against GTA's waterfall model.
+inline constexpr int waterMeshBase=19840;
+inline bool handWaterMesh(const Mount &mount,int base){
+  return mount.slot>=0&&mount.slot<10&&mount.bone==6&&eligible(mount)&&base==waterMeshBase;
+}
+
+inline Mount remoteNozzle(const std::vector<Mount> &mounts,const ConfigJson &signature){
+  if(signature.is_object()){
+    const auto exact=uniqueHose(mounts,signature);
+    if(exact.entity)return exact;
+    const auto model=signature.find("model");
+    const auto bone=signature.find("bone");
+    const auto dynamic=signature.find("dynamic");
+    Mount sameAsset;
+    for(const auto &mount:mounts){
+      if(!eligible(mount)||model==signature.end()||bone==signature.end()||
+         dynamic==signature.end()||mount.model!=*model||mount.bone!=*bone||
+         (mount.slot>=10)!=*dynamic)continue;
+      if(sameAsset.entity)return {};
+      sameAsset=mount;
+    }
+    if(sameAsset.entity)return sameAsset;
+  }
+  Mount known;
+  for(const auto &mount:mounts){
+    if(!eligible(mount)||mount.slot>=10||mount.bone!=6||
+       (mount.model!=-1476&&mount.model!=-1477))continue;
+    if(known.entity)return {};
+    known=mount;
+  }
+  return known.entity?known:uniqueHose(mounts,{});
+}
+
 constexpr bool hoseMissingLongEnough(ULONGLONG now,ULONGLONG since,bool withdrawal){
   return since&&now>=since&&now-since>=(withdrawal?600:1500);
 }

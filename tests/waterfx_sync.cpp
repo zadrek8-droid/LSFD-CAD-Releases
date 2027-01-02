@@ -39,6 +39,40 @@ S sendOp(const S &operation,const J &payload) {
 #include "../client/waterfx/sync.h"
 
 namespace {
+void replacement(){
+  using namespace waterfx::serverHose;
+  BYTE nozzleEntity=0,jetEntity=0,otherEntity=0;
+  Mount nozzle;
+  nozzle.entity=&nozzleEntity;
+  nozzle.visible=nozzle.hand=nozzle.linked=true;
+  nozzle.slot=2;
+  nozzle.bone=6;
+  nozzle.model=-1476;
+  auto jet=nozzle;
+  jet.entity=&jetEntity;
+  jet.slot=7;
+  jet.model=-19004;
+  auto other=nozzle;
+  other.entity=&otherEntity;
+  other.slot=4;
+  other.model=18639;
+  assert(handWaterMesh(jet,waterMeshBase));
+  assert(!handWaterMesh(jet,18639));
+  assert(!handWaterMesh(nozzle,19942));
+  auto detached=jet;
+  detached.linked=false;
+  assert(!handWaterMesh(detached,waterMeshBase));
+  detached=jet;
+  detached.slot=13;
+  assert(!handWaterMesh(detached,waterMeshBase));
+  assert(remoteNozzle({nozzle,other},{}).entity==&nozzleEntity);
+  auto adjusted=other;
+  adjusted.transform[0]=.3f;
+  assert(remoteNozzle({nozzle,adjusted},other.profile()).entity==&otherEntity);
+  auto ambiguous=adjusted;
+  ambiguous.slot=6;
+  assert(!remoteNozzle({adjusted,ambiguous},other.profile()).entity);
+}
 template<class T> void store(BYTE *base,std::size_t offset,T value){
   std::memcpy(base+offset,&value,sizeof value);
 }
@@ -114,6 +148,11 @@ void route(bool integrated) {
   echo["player"]=22;echo["session"]=peerSession;
   sync::receive("waterfx.state",{{"payload",echo}});
   assert(sync::peers.at(22).integrated==integrated&&sync::peers.at(22).flow);
+  if(integrated){
+    auto &peer=sync::peers.at(22);
+    peer.original.entity=&original;
+    peer.originalJets.push_back(peer.original);
+  }
   update(false,false);
   assert(frames().back()["flow"]==false&&frames().back()["equipped"]==true);
   state=nextEquipment(state,true,!integrated,false);
@@ -125,6 +164,7 @@ void route(bool integrated) {
   echo["player"]=22;echo["session"]=peerSession;
   sync::receive("waterfx.state",{{"payload",echo}});
   assert(!sync::peers.at(22).equipped&&!sync::peers.at(22).flow);
+  assert(!sync::peers.at(22).original.entity&&sync::peers.at(22).originalJets.empty());
   assert(sync::session==ownSession);
   std::cout << J(outbox).dump() << '\n';
   sync::reset();
@@ -132,6 +172,7 @@ void route(bool integrated) {
 }
 
 int main(int argc,char **argv){
+  replacement();
   assert(argc==2);
   const S routeName=argv[1];
   assert(routeName=="waterfx"||routeName=="manguera");

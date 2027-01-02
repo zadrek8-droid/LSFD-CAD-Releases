@@ -1,3 +1,7 @@
+## LSFD CAD V1.10.6
+
+- Usa el mismo render remoto para `/waterfx` y `/manguera`. Oculta en cada receptor con ASI el pitón y los chorros de mano identificados del gamemode. [Notas](docs/release-v1.10.6.md).
+
 ## LSFD CAD V1.10.5
 
 - Recupera el chorro de WaterFX al volver a GTA SA en `/waterfx` y `/manguera`. Conserva la manguera equipada y requiere un clic nuevo después de recuperar el foco. [Notas](docs/release-v1.10.5.md).
