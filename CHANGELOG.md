@@ -1,3 +1,8 @@
+## LSFD CAD V1.10.5
+
+- Recupera el chorro de WaterFX al volver a GTA SA en `/waterfx` y `/manguera`. Conserva la manguera equipada y requiere un clic nuevo después de recuperar el foco. [Notas](docs/release-v1.10.5.md).
+- Corrige el anclaje de las animaciones traseras del Firetruck 407 con el dummy `ped_backseat`. [Verificación del modelo](docs/FIRETRUCK_407_REAR_ACCESS.md).
+
 ## LSFD CAD V1.10.4
 
 - WaterFX entra autom?ticamente en la sala de MFC sin esperar la capacidad espec?fica. Verifica en producci?n la entrega y los snapshots de /manguera y /waterfx. [Notas](docs/release-v1.10.4.md).

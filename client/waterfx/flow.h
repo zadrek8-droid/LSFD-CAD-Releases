@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -38,6 +39,18 @@ struct FlowLock {
     return Notice::None;
   }
   bool active() const{return locked || (down && !blocked);}
+};
+class FocusInput {
+public:
+  enum State : unsigned { Left=1, Alt=2, Middle=4, Interrupted=8 };
+
+  void interrupt(unsigned held){state.store(held|Interrupted);}
+  void release(unsigned keys){state.fetch_and(~keys);}
+  unsigned blocked() const{return state.load();}
+  bool takeInterruption(){return (state.fetch_and(~Interrupted)&Interrupted)!=0;}
+
+private:
+  std::atomic_uint state{0};
 };
 constexpr float tau=6.28318530718f;
 struct Point {

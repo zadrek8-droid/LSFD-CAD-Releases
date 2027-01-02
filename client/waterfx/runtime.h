@@ -10,10 +10,11 @@ inline Settings settings;
 inline LockSettings lockSettings;
 inline SoundSettings soundSettings;
 inline FlowLock flowLock;
-inline std::atomic_bool focusInterrupted{false};
+inline FocusInput focusInput;
 inline ULONGLONG noticeStart=0;
 inline FlowLock::Notice notice=FlowLock::Notice::None;
-inline bool deviceLost=false,recoveryAttempted=false;
+inline bool deviceLost=false;
+inline ULONGLONG nextDeviceRetry=0;
 inline float aimSensitivity=.18f;
 inline float aimYaw=0,aimPitch=0,targetYaw=0,targetPitch=0;
 inline bool aiming=false;
@@ -304,18 +305,32 @@ inline bool controls(){
   SampFocus focus;
   return focus.sample()&&!focus.busy&&focus.mode==0;
 }
-inline void cancelInput(){
+inline void cancelInput(bool held){
   publishSound({});
-  flowLock.cancel(GetAsyncKeyState(VK_LBUTTON)<0);
+  flowLock.cancel(held);
   firing=aiming=false;
   targetYaw=aimYaw;targetPitch=aimPitch;
   wheel=0;narrow=false;
   hudLast=hudStart=noticeStart=0;
 }
+inline unsigned heldControls(){
+  return (GetAsyncKeyState(VK_LBUTTON)<0?FocusInput::Left:0u) |
+    (GetAsyncKeyState(VK_MENU)<0?FocusInput::Alt:0u) |
+    (GetAsyncKeyState(VK_MBUTTON)<0?FocusInput::Middle:0u);
+}
+inline unsigned sampleControls(){
+  const unsigned held=heldControls();
+  focusInput.release((FocusInput::Left|FocusInput::Alt|FocusInput::Middle)&~held);
+  return held&~focusInput.blocked();
+}
 inline void updateFlowInput(bool allowed){
-  if(focusInterrupted.exchange(false))cancelInput();
+  if(focusInput.takeInterruption()){
+    cancelInput(false);
+    flow.clear();
+    lastDraw=0;
+  }
   const auto now=GetTickCount64();
-  const auto transition=flowLock.sample(GetAsyncKeyState(VK_LBUTTON)<0,allowed,
+  const auto transition=flowLock.sample((sampleControls()&FocusInput::Left)!=0,allowed,
     lockSettings.enabled,now,automaticEquip?5000u:uint64_t(lockSettings.seconds*1000));
   if(transition!=FlowLock::Notice::None){notice=transition;noticeStart=now;}
   firing=allowed && flowLock.active();
@@ -330,18 +345,38 @@ inline void beforeReset(){
   publishRemoteSound({});
   lastDraw=0;
   flow.clear();
+  if(equipped){
+    if(!(focusInput.blocked()&FocusInput::Interrupted))
+      focusInput.interrupt(heldControls());
+    cancelInput(false);
+  }
   if(!deviceLost && equipped)
     cadlog::event(cadlog::Level::Info,"WaterFX","DX9 Reset requested");
-  deviceLost=true;recoveryAttempted=false;
+  deviceLost=true;nextDeviceRetry=0;
 }
-inline void afterReset(HRESULT hr){
-  if(!equipped&&sync::peers.empty())return;
-  if(FAILED(hr)){
-    cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 Reset failed: "+std::to_string(hr));
-    return;
+inline bool restoreDeviceObjects(IDirect3DDevice9 *d){
+  if(gpu.level>=0){
+    const auto now=GetTickCount64();
+    if(now<nextDeviceRetry)return false;
+    const HRESULT hr=gpu.createDeviceObjects(d);
+    if(FAILED(hr)){
+      nextDeviceRetry=now+1000;
+      cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 recovery failed: "+std::to_string(hr));
+      return false;
+    }
+    cadlog::event(cadlog::Level::Info,"WaterFX","DX9 WaterFX resources restored");
   }
-  recoveryAttempted=false;
-  cadlog::event(cadlog::Level::Info,"WaterFX","DX9 Reset completed");
+  deviceLost=false;
+  nextDeviceRetry=0;
+  return true;
+}
+inline void afterReset(IDirect3DDevice9 *d,HRESULT hr){
+  if(SUCCEEDED(hr)){
+    nextDeviceRetry=0;
+    restoreDeviceObjects(d);
+  }else if(equipped || !sync::peers.empty()){
+    cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 Reset failed: "+std::to_string(hr));
+  }
 }
 inline bool deviceReady(){
   const HRESULT hr=device->TestCooperativeLevel();
@@ -352,41 +387,34 @@ inline bool deviceReady(){
     }
     return false;
   }
-  if(deviceLost && gpu.level>=0){
-    if(recoveryAttempted)return false;
-    recoveryAttempted=true;
-    const HRESULT restored=gpu.createDeviceObjects(device);
-    if(FAILED(restored)){
-      cadlog::event(cadlog::Level::Warning,"WaterFX","DX9 recovery failed: "+std::to_string(restored));
-      return false;
-    }
-  }
-  if(deviceLost && gpu.level>=0)
-    cadlog::event(cadlog::Level::Info,"WaterFX","DX9 WaterFX resources restored");
-  deviceLost=false;
-  return true;
+  return !deviceLost || restoreDeviceObjects(device);
 }
 inline bool mouse(UINT msg,WPARAM w){
-  if(msg==WM_KILLFOCUS || (msg==WM_ACTIVATEAPP && !w) || msg==WM_CANCELMODE || msg==WM_DESTROY){
-    focusInterrupted=true;
+  if(msg==WM_KILLFOCUS || msg==WM_SETFOCUS || msg==WM_ACTIVATEAPP ||
+     msg==WM_CANCELMODE || msg==WM_DESTROY){
+    focusInput.interrupt(heldControls());
     publishSound({});
     return false;
   }
+  if(msg==WM_LBUTTONUP || msg==WM_LBUTTONDOWN || msg==WM_LBUTTONDBLCLK)
+    focusInput.release(FocusInput::Left);
+  if(msg==WM_MBUTTONUP || msg==WM_MBUTTONDOWN)
+    focusInput.release(FocusInput::Middle);
   if(!equipped || (msg!=WM_MOUSEWHEEL && msg!=WM_MBUTTONDOWN && msg!=WM_MBUTTONUP) ||
-     !(GetKeyState(VK_MENU)&0x8000) || !controls())return false;
+     !(sampleControls()&FocusInput::Alt) || !controls())return false;
   if(msg==WM_MOUSEWHEEL)wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(w));
   if(msg==WM_MBUTTONDOWN)narrow=true;
   return true;
 }
 inline void pads(bool after){
-  if(!after && focusInterrupted.exchange(false))cancelInput();
   const bool allowed=controls();
-  const bool alt=allowed && GetAsyncKeyState(VK_MENU)<0;
+  const unsigned held=sampleControls();
+  const bool alt=allowed && (held&FocusInput::Alt);
   const bool steer=alt && GetAsyncKeyState(VK_LMENU)<0 &&
     GetAsyncKeyState(VK_TAB)>=0 && GetAsyncKeyState(VK_CONTROL)>=0;
   static bool middle=false;
   if(!after){
-    const bool pressed=GetAsyncKeyState(VK_MBUTTON)<0;
+    const bool pressed=(held&FocusInput::Middle)!=0;
     if(pressed && !middle && alt)narrow=true;
     middle=pressed;
     if(allowed)for(int i=0;i<3;i++){
@@ -441,7 +469,7 @@ inline void stop(){
   renderedHandValid=false;
   pedOwner=clumpOwner=sessionOwner=assoc=nullptr;
   aimYaw=aimPitch=targetYaw=targetPitch=0;aiming=false;hudStart=hudLast=0;
-  cancelInput();
+  cancelInput(GetAsyncKeyState(VK_LBUTTON)<0);
   equipment=Equipment::None;
   equipped=automaticEquip=false;lastDraw=0;
   flow.clear();gpu.reset();customNozzle.clear();vanillaNozzle.clear();
@@ -740,7 +768,8 @@ inline void __cdecl world(){
   float depth=std::abs(dot(hand.pos,{v._13,v._23,v._33})+v._43);
   float lod=sat(1-(depth-4)/(settings.range+6));
   pose.axis=aimDirection(pose.axis,aimYaw,aimPitch);
-  if(firing && lod>0 && soundSettings.enabled){
+  const bool spray=firing && !(focusInput.blocked()&FocusInput::Interrupted) && foreground();
+  if(spray && lod>0 && soundSettings.enabled){
     const Point right{v._11,v._21,v._31},up{v._12,v._22,v._32},forward{v._13,v._23,v._33};
     const Point listener=right*(-v._41)-up*v._42-forward*v._43;
     const Point offset=pose.origin-listener;
@@ -748,7 +777,7 @@ inline void __cdecl world(){
     publishSound({true,mix.gain,mix.pan,GetTickCount64()});
   }else publishSound({});
   if(!draw)return;
-  flow.tick(settings,pose,firing,dt,lod,collide);
+  flow.tick(settings,pose,spray,dt,lod,collide);
   if(flow.pool.empty() && flow.rings.empty() && !(gpu.debug&&gpu.markers)){
     gpu.draws=gpu.submissions=0;
     status("Idle");

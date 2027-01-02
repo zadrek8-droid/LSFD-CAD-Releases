@@ -242,7 +242,7 @@ HRESULT WINAPI reset(V *d, D3DPRESENT_PARAMETERS *p) {
   }
   auto hr = resetDevice(d, p);
   if (device == d) {
-    waterfx::afterReset(hr);
+    waterfx::afterReset(d,hr);
     if (SUCCEEDED(hr))
       ImGui_ImplDX9_CreateDeviceObjects();
   }

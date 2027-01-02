@@ -497,7 +497,6 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     held = false;
     radioPhysicalHeld = false;
     lostFocus = true;
-    if(localMouseFilter)localMouseFilter(m,w);
     outriggerHeld = false;
     outriggerAvailable = false;
     togglePending = false;
