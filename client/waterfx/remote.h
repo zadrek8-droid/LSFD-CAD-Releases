@@ -11,6 +11,7 @@ inline BYTE *remoteOriginal(sync::Peer &peer){
      !SampFocus::read(all+0x14,pools.objects)||!pools.objects)return nullptr;
   std::vector<serverHose::Mount> mounts;
   if(!serverHose::snapshot(pools,peer.pose.ped,peer.pose.clump,mounts))return nullptr;
+  peer.possibleOriginal=std::any_of(mounts.begin(),mounts.end(),serverHose::eligible);
   const J profile=signature!=serverHose::learned.end()?*signature:peer.originalProfile;
   const auto match=serverHose::uniqueHose(mounts,profile);
   if(!match.entity){
@@ -59,8 +60,9 @@ inline void updateRemote(ULONGLONG now){
     auto *player=sync::lookup(id);
     if(peer.player&&player!=peer.player){
       sync::release(id,peer);
-      peer.retired=true;
-      continue;
+      peer.originalCheck=0;
+      peer.originalProfile=nullptr;
+      peer.originalSlot=-1;
     }
     peer.player=player;
     BYTE *wrapper=nullptr;
@@ -113,7 +115,8 @@ inline void submitRemote(BYTE *ped){
     if(peer.pose.ped!=ped||!remoteCurrent(id,peer))continue;
     Frame bone{};
     if(!readHand(peer.pose.clump,bone))return;
-    if(peer.integrated&&serverHose::enabled&&!remoteMountCurrent(peer,peer.hidden))return;
+    if(peer.integrated&&serverHose::enabled&&peer.possibleOriginal&&
+       !remoteMountCurrent(peer,peer.hidden))return;
     if(!remoteNozzle.attempted&&!remoteNozzle.load(resourceDirectory,false))
       cadlog::event(cadlog::Level::Warning,"WATERFX_MFC",remoteNozzle.error);
     if(!remoteNozzle.clump)return;
@@ -170,7 +173,7 @@ inline void drawRemote(const D3DMATRIX &view,const D3DMATRIX &projection,bool dr
         cues[voices++]={peer->session,{true,mix.gain,mix.pan,now}};
       }
     }
-    if(!draw||(peer->integrated&&serverHose::enabled&&!remoteMountCurrent(*peer,peer->hidden))){
+    if(!draw){
       peer->particles.reset();
       continue;
     }

@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "720d97b26e682b6fde8171b72e6c3d0774c1e785",
+  "sourceCommit": "e6fa061054f75311c5956908a16c2c20e38f9bb6",
   "files": [
     ".dockerignore",
     ".gitattributes",
@@ -138,6 +138,7 @@
     "docs/release-v1.10.0.md",
     "docs/release-v1.10.1.md",
     "docs/release-v1.10.3.md",
+    "docs/release-v1.10.4.md",
     "docs/release-v1.2.0.md",
     "docs/release-v1.2.1.md",
     "docs/release-v1.3.1.md",
@@ -295,6 +296,7 @@
     "tests/release_auth_host.cpp",
     "tests/waterfx.cpp",
     "tests/waterfx_package.py",
-    "tests/waterfx_sync.cpp"
+    "tests/waterfx_sync.cpp",
+    "tests/waterfx_websocket.cjs"
   ]
 }

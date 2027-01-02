@@ -163,7 +163,6 @@ inline void readSettings(){
       [](const ConfigJson &data){attachment=decodeMount(data);});
   load("waterfx.json",[](const ConfigJson &data){
     decodeStudio(data,settings,aimSensitivity,lockSettings,soundSettings);
-    sync::enabled=data.value("multiplayerSync",true);
     sync::show=data.value("remoteWaterFX",true);
     sync::volume=std::clamp(data.value("remoteWaterVolume",70),0,100);
     sync::distance=bounded(data.value("remoteRenderDistance",80.f),20,120);
@@ -176,7 +175,6 @@ inline void readSettings(){
 }
 inline void saveSettings(){
   auto data=studioJson(settings,aimSensitivity,lockSettings,soundSettings);
-  data["multiplayerSync"]=sync::enabled;
   data["remoteWaterFX"]=sync::show;
   data["remoteWaterVolume"]=sync::volume;
   data["remoteRenderDistance"]=sync::distance;
@@ -204,7 +202,6 @@ inline void studio(){
   if(I::Checkbox("Automatic Server Hose Replacement",&serverHose::enabled))saveSettings();
   I::SameLine();
   I::TextUnformatted(serverHose::enabled?"Enabled":"Disabled");
-  if(I::Checkbox("Multiplayer Sync",&sync::enabled))saveSettings();
   if(I::Checkbox("Remote WaterFX",&sync::show))saveSettings();
   I::SliderInt("Remote Water Volume",&sync::volume,0,100,"%d%%");
   if(I::IsItemDeactivatedAfterEdit())saveSettings();
@@ -268,8 +265,8 @@ inline void studio(){
   const auto audio=std::count_if(cues.begin(),cues.end(),[](const auto &entry){
     return entry.cue.active&&GetTickCount64()-entry.cue.time<=750;
   });
-  I::Text("MFC WaterFX Sync: %s | Local: %s / %s",!sync::enabled?"disabled":
-    !online?"offline":!sync::supported?"unsupported":sync::session.empty()?"joining":"online",
+  I::Text("MFC WaterFX Sync: %s | Local: %s / %s",
+    !online?"offline":sync::session.empty()?"joining":"online",
     equipped?"equipped":"off",firing?"flow":"closed");
   I::Text("Remote equipped %u | streams %u | audio %u",unsigned(remoteEquipped),sync::activeStreams,unsigned(audio));
   I::Text("Updates sent %u / received %u | Animation override %s",sync::sent,sync::received,
@@ -524,18 +521,33 @@ inline void installAnimationOverride(BYTE *module){
   }
   if(!rosterHook)cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","Player deletion observer unavailable");
 }
-inline void publishLocal(BYTE *module,BYTE *session){
-  sync::tick(module,session,equipment,firing,flowLock.locked,
-             aimYaw,aimPitch,settings,attachment);
+inline void updateControls(ULONGLONG now){
+  const bool allowed=controls();
+  updateFlowInput(allowed);
+  if(aiming&&allowed&&GetAsyncKeyState(VK_LMENU)<0){
+    const float blend=1-std::exp(-24*std::clamp(I::GetIO().DeltaTime,0.f,.1f));
+    aimYaw=mix(aimYaw,targetYaw,blend);
+    aimPitch=mix(aimPitch,targetPitch,blend);
+  }
+  const auto delta=wheel.exchange(0);
+  const bool straight=narrow.exchange(false);
+  if(!allowed)hudStart=hudLast=0;
+  if(allowed && (straight || delta)){
+    if(!hudLast || now>=hudLast+200){
+      hudInitial=hudAlpha(now,hudStart,hudLast,hudInitial);
+      hudStart=now;
+    }
+    hudLast=now;
+    settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
+  }
 }
 inline void update(){
   if(testing)return;
   readSettings();
   SampFocus f;
-  BYTE *session=nullptr;
+  BYTE *session=apparatusCad::tiller::sync::netGame(f);
   int gameState=0;
-  const bool live=f.identify() && SampFocus::read(f.base+0x2aca24,session) && session &&
-    SampFocus::read(session+0x3cd,gameState) && gameState==5;
+  const bool live=session&&SampFocus::read(session+0x3cd,gameState)&&gameState==5;
 
   static ULONGLONG nextRegistration=0;
   if(live && GetTickCount64()>=nextRegistration){
@@ -546,7 +558,7 @@ inline void update(){
     nextRegistration=0;toggle=false;
     serverHose::reset();
     if(equipped)stop();
-    publishLocal(nullptr,nullptr);
+    sync::tick(nullptr,nullptr,Equipment::None,false,false,0,0,settings,attachment);
     return;
   }
   installAnimationOverride(f.base);
@@ -570,7 +582,8 @@ inline void update(){
     else cadlog::event(cadlog::Level::Info,"WaterFX","Test nozzle equipped");
   }
   const auto now=GetTickCount64();
-  publishLocal(f.base,session);
+  if(equipped)updateControls(now);
+  sync::tick(f.base,session,equipment,firing,flowLock.locked,aimYaw,aimPitch,settings,attachment);
   updateRemote(now);
   const bool remoteReady=std::any_of(sync::peers.begin(),sync::peers.end(),[](const auto &entry){
     return entry.second.pose.ped!=nullptr;
@@ -606,25 +619,6 @@ inline void update(){
       !serverHose::hidden?"nozzle rendered; original object render callback not observed":
       "nozzle rendered and original suppressed");
   maintainAnim(now);
-  const bool allowed=controls();
-  updateFlowInput(allowed);
-  if(aiming&&allowed&&GetAsyncKeyState(VK_LMENU)<0){
-    const float blend=1-std::exp(-24*std::clamp(I::GetIO().DeltaTime,0.f,.1f));
-    aimYaw=mix(aimYaw,targetYaw,blend);
-    aimPitch=mix(aimPitch,targetPitch,blend);
-  }
-  auto delta=wheel.exchange(0);auto straight=narrow.exchange(false);
-  if(!allowed)hudStart=hudLast=0;
-  if(allowed && (straight || delta)){
-    const auto now=GetTickCount64();
-    if(!hudLast || now>=hudLast+200){
-      hudInitial=hudAlpha(now,hudStart,hudLast,hudInitial);
-      hudStart=now;
-    }
-    hudLast=now;
-    settings.spread=straight?2.f:std::clamp(settings.spread+delta*2.f/WHEEL_DELTA,2.f,82.f);
-  }
-  publishLocal(f.base,session);
   attachmentMarkers();
   hud();
 }

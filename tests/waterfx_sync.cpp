@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <cassert>
 #include <cstring>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -60,12 +61,16 @@ void route(bool integrated) {
     sync::tick(base,connection,state,fire,locked,12,-7,settings,mount);
   };
 
-  sync::receive("session",{{"payload",{{"waterfxVersion",1}}}});
+  sync::receive("session",{{"payload",{{"apparatusSyncVersion",1}}}});
   update(false,false);
   assert(outbox.size()==1&&outbox[0]["action"]=="join");
+  const J remote={{"player",22},{"session",peerSession},{"sequence",1},{"equipped",true},
+    {"mode",mode},{"mount",mountJson(mount)},{"flow",true},{"continuous",false},
+    {"yaw",0},{"pitch",0},{"spread",2},{"speed",23}};
   sync::receive("waterfx.snapshot",{{"requestId",sync::joinRequest},
-    {"payload",{{"scope",sync::scope},{"session",ownSession},{"states",J::array()}}}});
+    {"payload",{{"scope",sync::scope},{"session",ownSession},{"states",J::array({remote})}}}});
   assert(sync::session==ownSession);
+  assert(state==Equipment::None&&sync::peers.at(22).flow);
   update(false,false);
   auto frames=[]{
     std::vector<J> result;
@@ -121,6 +126,7 @@ void route(bool integrated) {
   sync::receive("waterfx.state",{{"payload",echo}});
   assert(!sync::peers.at(22).equipped&&!sync::peers.at(22).flow);
   assert(sync::session==ownSession);
+  std::cout << J(outbox).dump() << '\n';
   sync::reset();
 }
 }

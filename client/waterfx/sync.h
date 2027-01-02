@@ -1,13 +1,14 @@
 #pragma once
 #include "equipment.h"
 namespace waterfx::sync {
-inline bool enabled=true,show=true,supported=false;
+inline bool show=true;
 inline int volume=70;
 inline float distance=80.f;
 inline BYTE *net=nullptr,*module=nullptr,*players=nullptr;
 inline unsigned short localId=0xffff;
 inline S scope,session,joinRequest;
-inline ULONGLONG nextJoin=0,nextPulse=0,lastSent=0;
+inline ULONGLONG joinSent=0,nextPulse=0,lastSent=0;
+inline constexpr ULONGLONG responseTimeout=3000,retryDelay=1000;
 inline unsigned sequence=0,sent=0,received=0;
 inline J previous;
 inline constexpr unsigned maxVisual=24,maxStreams=8;
@@ -15,6 +16,7 @@ struct Peer {
   S session;
   unsigned revision=0;
   bool equipped=false,flow=false,continuous=false,integrated=false,retired=false;
+  bool possibleOriginal=false;
   float yaw=0,pitch=0,spread=2,speed=23,shownYaw=0,shownPitch=0,range=0;
   Attachment mount=defaultMount;
   BYTE *player=nullptr,*wrapper=nullptr,*hidden=nullptr;
@@ -50,6 +52,7 @@ inline void release(unsigned id,Peer &peer){
   peer.particles.reset();
   peer.wrapper=peer.hidden=nullptr;
   peer.originalCandidate=nullptr;
+  peer.possibleOriginal=false;
   peer.rendered=0;
 }
 inline void clear(){
@@ -62,7 +65,7 @@ inline void reset(){
   if(!session.empty())cadlog::event(cadlog::Level::Info,"WATERFX_MFC","Session ended");
   clear();
   session.clear();joinRequest.clear();
-  sequence=0;nextJoin=nextPulse=lastSent=0;
+  sequence=0;joinSent=nextPulse=lastSent=0;
   previous=nullptr;
 }
 inline void state(const J &data){
@@ -101,6 +104,7 @@ inline void state(const J &data){
   if(peer.integrated!=integrated){
     peer.originalProfile=nullptr;
     peer.originalCandidate=nullptr;
+    peer.possibleOriginal=false;
     peer.originalSlot=-1;
     peer.hidden=nullptr;
     peer.originalCheck=0;
@@ -114,12 +118,7 @@ inline void state(const J &data){
 inline void receive(const S &op,const J &message){
   const auto &data=message["payload"];
   try{
-    if(op=="connected"||op=="lost"){supported=false;reset();}
-    else if(op=="session"){
-      supported=data.value("waterfxVersion",0)==1;
-      cadlog::event(supported?cadlog::Level::Info:cadlog::Level::Warning,"WATERFX_MFC",
-        supported?"MFC supports WaterFX protocol 1":"MFC session does not advertise WaterFX protocol 1");
-    }
+    if(op=="connected"||op=="lost"){reset();}
     else if(op=="waterfx.snapshot"){
       if(joinRequest.empty()||message.value("requestId",S{})!=joinRequest||data.at("scope")!=scope){
         cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","WaterFX snapshot did not match the pending join");
@@ -127,7 +126,10 @@ inline void receive(const S &op,const J &message){
       }
       const auto token=data.at("session").get<S>();
       const auto &states=data.at("states");
-      if(token.size()!=36||!states.is_array()||states.size()>128)return;
+      if(token.size()!=36||!states.is_array()||states.size()>128){
+        cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","Invalid room snapshot");
+        return;
+      }
       clear();
       session=token;
       joinRequest.clear();
@@ -168,32 +170,33 @@ inline void tick(BYTE *base,BYTE *connection,Equipment equipment,bool fire,bool 
   const auto nextScope=connection?apparatusCad::tiller::sync::serverScope(connection):S{};
   if(connection&&SampFocus::read(connection+0x3de,pools)&&pools&&
      SampFocus::read(pools+8,pool)&&pool)SampFocus::read(pool,id);
-  if(!enabled||!supported||!online||nextScope.empty()||id>=1004||
+  if(!online||nextScope.empty()||id>=1004||
      connection!=net||pool!=players||id!=localId||nextScope!=scope){
-    if(online&&supported&&(!session.empty()||!joinRequest.empty()))
+    if(online&&(!session.empty()||!joinRequest.empty()))
       sendOp("waterfx.sync",{{"action","leave"}});
     if(!session.empty()||!joinRequest.empty()||!peers.empty())reset();
     net=connection;module=base;players=pool;localId=id;scope=nextScope;
   }
   static const char *lastGate=nullptr;
-  const char *gateStatus=!enabled?"Synchronization disabled":
-    !online?"Waiting for CAD WebSocket":!supported?"Waiting for WaterFX protocol capability":
+  const char *gateStatus=!online?"Waiting for CAD WebSocket":
     !connection?"Waiting for connected SA-MP 0.3.DL-R1":scope.empty()?"SA-MP server scope unavailable":
     !players||localId>=1004?"SA-MP player identity unavailable":"SA-MP identity ready";
   if(gateStatus!=lastGate){
     cadlog::event(cadlog::Level::Info,"WATERFX_MFC",gateStatus);
     lastGate=gateStatus;
   }
-  if(!enabled||!supported||!online||scope.empty()||localId>=1004)return;
+  if(!online||scope.empty()||localId>=1004)return;
   const auto now=GetTickCount64();
   if(session.empty()){
-    if(now>=nextJoin){
-      if(!joinRequest.empty())
-        cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","WaterFX snapshot timed out");
+    if(!joinRequest.empty() && now-joinSent>=responseTimeout){
+      joinRequest.clear();
+      cadlog::event(cadlog::Level::Warning,"WATERFX_MFC","WaterFX snapshot timed out");
+    }
+    if(joinRequest.empty() && (!joinSent||now-joinSent>=responseTimeout+retryDelay)){
       joinRequest=sendOp("waterfx.sync",{{"action","join"},{"scope",scope},{"player",localId}});
       cadlog::event(joinRequest.empty()?cadlog::Level::Warning:cadlog::Level::Info,"WATERFX_MFC",
         joinRequest.empty()?"WaterFX join could not be queued":"WaterFX join queued");
-      nextJoin=now+10000;
+      joinSent=now;
     }
     return;
   }
@@ -209,13 +212,13 @@ inline void tick(BYTE *base,BYTE *connection,Equipment equipment,bool fire,bool 
   const bool important=previous.is_null()||
     previous["equipped"]!=data["equipped"]||previous["flow"]!=data["flow"]||
     previous["mode"]!=data["mode"]||previous["continuous"]!=data["continuous"];
-  if(data==previous||(!important&&(!active||now-lastSent<66)))return;
+  if(data==previous||(!important&&(!active||now-lastSent<100)))return;
   auto frame=data;
   frame["sequence"]=sequence+1;
   if(!sendOp("waterfx.sync",frame).empty()){
     if(previous.is_null()||previous["equipped"]!=data["equipped"]||previous["mode"]!=data["mode"])
       cadlog::event(cadlog::Level::Info,"WATERFX_MFC",
-        S(active?"Equipment published | ":"Unequip published | ")+(integrated?"gamemode":"manual"));
+        S(active?"Equipment queued | ":"Unequip queued | ")+(integrated?"gamemode":"manual"));
     ++sequence;++sent;
     lastSent=now;
     previous=std::move(data);

@@ -1,3 +1,7 @@
+## LSFD CAD V1.10.4
+
+- WaterFX entra autom?ticamente en la sala de MFC sin esperar la capacidad espec?fica. Verifica en producci?n la entrega y los snapshots de /manguera y /waterfx. [Notas](docs/release-v1.10.4.md).
+
 ## LSFD CAD V1.10.3
 
 - Prioriza el primer OnFootSync nativo despu?s de salir del Firetruck 407 desde el asiento del conductor o de pasajero. A?ade diagn?stico de la transici?n. [Notas](docs/release-v1.10.3.md).

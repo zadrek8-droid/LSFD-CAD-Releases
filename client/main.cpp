@@ -195,9 +195,11 @@ HRESULT WINAPI frame(V *d) {
     if (qa)
       radioRun(n);
 #endif
-    if(!qa)waterfx::update();
     panel();
-    if (!qa) apparatusCad::tick();
+    if (!qa) {
+      waterfx::update();
+      apparatusCad::tick();
+    }
     if (!mdtOwns && !apparatusOwns)
       portable::overlay();
   } catch (const J::exception &) {
